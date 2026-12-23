@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tarteesh</title>
+<style>
+:root{color-scheme:dark;--canvas:#131416;--panel:#202124;--raised:#2d2e32;--line:#3c3d42;--gold:#d5ad65;--ink:#ece8df;--dim:#a8a49b;--blue:#2e85ff}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font:12.5px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:grid;grid-template:48px minmax(0,1fr) 30px/264px 46px minmax(320px,1fr) 278px;overflow:hidden;user-select:none;-webkit-user-select:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:var(--raised);border-radius:6px;padding:6px 11px;font-weight:500}
+button:hover{background:#3a3b40}button.gold{background:var(--gold);color:var(--canvas)}button.gold:hover{background:#e3bd78}
+button:disabled,.off{opacity:.42;pointer-events:none}
+:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.mark{font:24px/1 "DecoType Naskh","Diwan Thuluth","Al Nile","Geeza Pro",serif;color:var(--gold)}
+.seg{display:flex;gap:2px;padding:2px;background:var(--canvas);border-radius:7px}
+.seg button{flex:1 1 auto;min-width:max-content;background:none;padding:5px 7px;font-weight:400;font-size:12px;white-space:nowrap}.seg button[aria-pressed=true]{background:var(--gold);color:var(--canvas);font-weight:600}
+header .seg{margin:0 auto}
+.zoom{display:flex;align-items:center;gap:4px}.zoom output{width:50px;text-align:center;font-variant-numeric:tabular-nums}
+.side{background:var(--panel);overflow:auto;scrollbar-width:none}.side::-webkit-scrollbar{display:none}
+#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+section{padding:14px 16px 15px;border-bottom:1px solid var(--line);display:grid;gap:10px}
+h2{margin:0;font-size:12.5px;font-weight:600}
+p{margin:0;color:var(--dim);font-size:12px}
+#thumb{width:100%;max-height:130px;object-fit:contain;background:#fff;border-radius:6px;padding:6px}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.kv{display:flex;justify-content:space-between;gap:8px;color:var(--dim)}.kv b{white-space:nowrap;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.sl{display:grid;gap:2px}.sl div{display:flex;justify-content:space-between}.sl output{color:var(--dim);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--p,50%),#4a4b50 var(--p,50%))}
+input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:#4a4b50}input[type=range]::-moz-range-progress{height:3px;background:var(--gold)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:var(--ink);border:0}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--ink);border:0}
+label.sw{display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+label.sw input{appearance:none;-webkit-appearance:none;width:28px;height:16px;border-radius:8px;background:#4a4b50;position:relative;margin:0;flex:none;cursor:pointer}label.sw input::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;left:2px;top:2px;transition:left .12s}
+label.sw input:checked{background:var(--gold)}label.sw input:checked::after{left:14px}
+input[type=color]{width:38px;height:22px;padding:0;border:1px solid var(--line);border-radius:4px;background:none}
+input[type=number],select{background:var(--canvas);border:1px solid var(--line);border-radius:5px;padding:4px 7px;width:92px}
+#tools{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:3px}
+#tools button{width:34px;height:32px;padding:0;background:none;display:grid;place-items:center}#tools button:hover{background:var(--raised)}#tools button[aria-pressed=true]{background:var(--gold);color:var(--canvas)}#tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#tools hr{width:22px;border:0;border-top:1px solid var(--line);margin:6px 0}
+#stage{position:relative;overflow:hidden}#cv{position:absolute;inset:0;width:100%;height:100%;outline:none;touch-action:none}
+footer{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+footer i{width:120px;height:3px;border-radius:2px;overflow:hidden;background:#4a4b50;position:relative;display:none}footer.busy i{display:block}footer i::after{content:"";position:absolute;inset:0 60% 0 0;background:var(--gold);animation:run 1s infinite alternate ease-in-out}@keyframes run{to{left:60%;right:0}}
+.mk{width:15px;height:15px;flex:none}.kv span{display:flex;gap:8px;align-items:center}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:20px;width:min(820px,92vw);max-height:84vh}dialog::backdrop{background:#000a}
+#pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:14px 0;max-height:56vh;overflow:auto}#pages button{background:none;padding:4px;display:grid;gap:5px}#pages canvas{width:100%;height:100px;object-fit:contain;background:#fff;border-radius:6px;padding:6px}
+#drop{position:absolute;inset:14px;border:2px dashed var(--gold);border-radius:10px;display:none;place-items:center;font-size:18px;background:#131416d0;pointer-events:none}body.drag #drop{display:grid}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+@media(max-width:1080px){body{grid-template-columns:220px 42px minmax(200px,1fr) 230px}header .seg button{padding:5px 6px}.name{display:none}}
+
+/* modes */
+.tabs{display:flex;gap:2px;margin-left:6px}.tabs button{background:none;font-weight:400;color:var(--dim)}.tabs button[aria-current=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--gold);border-radius:0}
+.home{display:flex;align-items:center;gap:12px;background:none;padding:2px 4px}.home:hover{background:none}
+#back{display:none;align-items:center;gap:8px;margin-left:4px}#back b{font-weight:500;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body:is([data-mode=home],[data-mode=batch]) :is(#modes,.zoom){display:none}body[data-mode=inspect] .tabs,body[data-mode=inspect] #open{display:none}body[data-mode=inspect] #back{display:flex}
+.over{position:fixed;inset:48px 0 0;background:var(--canvas);display:none;z-index:5}body[data-mode=home] #home{display:grid}body[data-mode=batch] #batch{display:grid}
+#home{place-content:center;justify-items:center;gap:34px;padding:24px;overflow:auto}
+#home h1{margin:0;font-weight:500;font-size:25px;letter-spacing:-.01em;text-align:center}
+.ways{display:grid;grid-template-columns:repeat(2,minmax(0,430px));gap:22px;width:min(900px,92vw)}
+.way{background:var(--panel);padding:0;border-radius:12px;overflow:hidden;text-align:left;display:grid;border:1px solid var(--line);transition:border-color .15s}.way:hover{background:var(--panel);border-color:var(--gold)}
+.way .art{background:#fff;height:236px;display:grid;place-items:center;padding:20px}.way .art svg{width:100%;height:100%}
+.way .six{grid-template-columns:repeat(3,1fr);gap:12px;padding:18px;background:#e9e7e2}.way .six div{background:#fff;border-radius:5px;padding:9px;height:92px;display:grid;place-items:center}
+.way{grid-template-rows:auto 1fr}.way .txt{padding:17px 20px 20px;display:grid;gap:5px;align-content:start}.way strong{font-size:17px;font-weight:600}.way span{color:var(--dim);font-weight:400;font-size:13px}
+@media(max-width:760px){.ways{grid-template-columns:1fr}}
+/* batch */
+#batch{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 286px}
+#bar{grid-column:1/-1;background:var(--panel);border-bottom:1px solid var(--line);padding:12px 18px;display:grid;gap:11px}
+#bar .row{gap:8px}#bar .push{margin-left:auto}
+#bar button{padding:7px 13px}
+.meter{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}.meter div{height:6px;border-radius:3px;background:var(--canvas);overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}.meter output{font-variant-numeric:tabular-nums;color:var(--dim)}.meter output b{color:var(--ink);font-weight:600;font-size:14px}
+#chips{display:flex;gap:4px;flex-wrap:wrap}#chips button{background:none;color:var(--dim);font-weight:400;padding:4px 10px}#chips button[aria-pressed=true]{background:var(--raised);color:var(--ink)}#chips b{font-weight:600;color:var(--ink);margin-left:4px;font-variant-numeric:tabular-nums}
+#grid{overflow:auto;padding:18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));grid-auto-rows:max-content;gap:16px;align-content:start}
+.card{background:var(--panel);border-radius:9px;overflow:hidden;position:relative;border:1px solid var(--line);display:grid;grid-template-rows:138px auto;cursor:default}
+.card[aria-selected=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.card .pic{background:#fff;padding:9px;display:grid;place-items:center}.card canvas{max-width:100%;max-height:120px}
+.card .cap{padding:10px 12px 12px;display:grid;gap:3px;align-content:start}.card b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card small{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.st{display:flex;align-items:center;gap:7px;margin-top:4px;min-height:27px}.st i{width:9px;height:9px;border-radius:50%;flex:none;border:1.5px solid var(--dim)}
+[data-st=processing] .st i{border-color:var(--gold);border-right-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}[data-st=completed] .st i{background:#63b98a;border-color:#63b98a}[data-st=failed] .st i{background:#ef6257;border-color:#ef6257}
+.st span{flex:1;overflow:hidden;text-overflow:ellipsis}.st button{padding:3px 9px;font-size:12px}
+.card .why{white-space:normal;color:#ff9a90}
+.card .x{position:absolute;top:7px;right:7px;width:24px;height:24px;padding:0;border-radius:50%;background:#202124d9;opacity:0}.card:hover .x,.card:focus-within .x{opacity:1}
+.card .own{position:absolute;left:8px;top:8px;background:#202124d9;color:var(--gold);border-radius:9px;padding:2px 8px;font-size:11px}
+.blank .side section.off,.blank #thumb{display:none}
+#start:not([hidden]){position:absolute;inset:0;place-content:center;text-align:center;display:grid;gap:12px;justify-items:center;padding:20px}#start strong{font-size:18px;font-weight:500}
+#empty{grid-column:1/-1;place-self:center;text-align:center;display:grid;gap:12px;justify-items:center;padding:60px 20px}#empty strong{font-size:18px;font-weight:500}
+#bset{overflow:auto;background:var(--panel);border-left:1px solid var(--line);scrollbar-width:none}
+#report{width:min(540px,92vw)}#bsay{margin-left:auto;color:var(--ink)}#report ul{margin:8px 0;padding-left:18px;color:var(--dim);max-height:220px;overflow:auto;font-size:12.5px}#report h2{font-size:15px}#report p{margin:8px 0;font-size:13px;color:var(--ink)}
+</style></head><body data-mode="home">
+<header><button class="home" id="gohome" aria-label="Tarteesh home"><span class="mark" lang="ar">ترتيش</span><span class="name">Tarteesh</span></button>
+<nav class="tabs" aria-label="Workspace"><button data-go="single">Single artwork</button><button data-go="batch">Batch processing</button></nav>
+<div id="back"><button id="toBatch">‹ Back to batch</button><button id="prevI" aria-label="Previous file">‹</button><b id="posI"></b><button id="nextI" aria-label="Next file">›</button><button id="redoI" title="Drop this file's own settings and edits, and process it with the batch settings">Reprocess with batch settings</button></div><div class="seg" id="modes" role="group" aria-label="Comparison"></div>
+<div class="zoom"><button id="undo" title="Undo (⌘Z)">Undo</button><button id="redo" title="Redo (⇧⌘Z)">Redo</button><button id="zo" aria-label="Zoom out">−</button><output id="zv">100 %</output><button id="zi" aria-label="Zoom in">+</button><button id="fit" title="Fit artwork (0)">Fit</button></div></header>
+<div class="side" id="left">
+<section><h2>Original</h2><canvas id="thumb"></canvas><div id="info"></div><div class="row"><button id="open" class="gold">Import…</button><button id="noarea" hidden>Clear work area</button></div><input type="file" id="file" hidden accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.svg,.bmp,.webp"></section>
+<section><h2>Preset</h2><div class="seg" id="presets"></div><p id="pnote"></p></section>
+<section id="ink"><h2>Reading the ink</h2></section>
+<section id="fid"><h2>Compared with the original</h2></section></div>
+<nav id="tools" aria-label="Tools"></nav>
+<main id="stage"><canvas id="cv" tabindex="0" aria-label="Artwork canvas"></canvas><div id="start" hidden><strong>Drop your artwork here</strong><p>PNG, JPEG, TIFF, PDF or SVG. Your original is never changed.</p><button class="gold" id="start2">Choose a file…</button></div><div id="drop">Drop to open</div></main>
+<div class="side" id="right">
+<section id="curves"><h2>Curves</h2></section>
+<section id="anch"><h2>Anchors and handles</h2></section>
+<section id="sel" hidden><h2>Selection</h2><p id="selt"></p><div class="row" id="selb"></div></section>
+<section><h2>Colour</h2><div class="kv"><label for="fill" id="fillt">Ink, all elements</label><input type="color" id="fill" value="#000000"></div><div class="kv"><label for="bg">Background</label><span><button id="nobg">Transparent</button><input type="color" id="bg" value="#ffffff"></span></div></section>
+<section id="exp"><h2>Export</h2><div class="seg" id="fmt"></div><div class="kv" id="pngw"><label for="pw">Width in pixels</label><input type="number" id="pw" min="16" max="16000"></div><p id="esize"></p><button class="gold" id="save">Export SVG</button></section></div>
+<footer id="foot"><i></i><span id="stat">Starting the engine…</span><span id="hand" style="margin-left:auto"></span></footer>
+<div class="over" id="home"><h1>What would you like to refine?</h1><div class="ways">
+<button class="way" data-go="single"><div class="art" id="artOne"></div><div class="txt"><strong>Single artwork</strong><span>Refine one piece closely, with anchors, handles and brushes.</span></div></button>
+<button class="way" data-go="batch"><div class="art six" id="artMany"></div><div class="txt"><strong>Batch processing</strong><span>Add many PNG files, process them all, and get one SVG for each.</span></div></button></div></div>
+<div class="over" id="batch"><div id="bar"><div class="row"><button id="bAdd" class="gold">Add files…</button><button id="bDir">Add a folder…</button><button id="bDel" hidden>Remove selected</button>
+<span class="push row"><button id="bGo" class="gold">Process all</button><button id="bPause" hidden>Pause</button><button id="bStop" hidden>Cancel</button><button id="bRetry" hidden>Retry failed</button><button id="bZip">Export ZIP…</button><button id="bOut">Export all as SVG…</button></span></div>
+<div class="meter"><div role="progressbar" aria-label="Batch progress" id="bm"><i></i></div><output id="bpc"></output></div><div class="row"><div id="chips" role="group" aria-label="Show"></div><span id="bsay" role="status"></span></div></div>
+<div id="grid" role="listbox" aria-multiselectable="true" aria-label="Files"><div id="empty"><strong>Drop your PNG files here</strong><p>Fifty or more at once is fine. Your originals are never changed.</p><button class="gold" id="bAdd2">Choose files…</button></div></div>
+<div id="bset"><section><h2>Settings</h2><div class="seg" id="scope"></div><p id="scopeT"></p></section><section><h2>Preset</h2><div class="seg" id="bpre"></div><p id="bnote"></p></section><section id="bsl"><h2>Refinement</h2></section></div>
+<input type="file" id="bFile" hidden multiple accept="image/png,image/jpeg,.png,.jpg,.jpeg"><input type="file" id="bFold" hidden webkitdirectory></div>
+<dialog id="report"><h2 id="rh"></h2><div id="rb"></div><button class="gold" id="rx">Done</button></dialog>
+<dialog id="pick"><h2>Choose a page</h2><div id="pages"></div><button id="pickx">Cancel</button></dialog>
+<dialog id="ask" style="max-width:420px"><h2>Replace your hand edits?</h2><p id="askt" style="margin:10px 0 16px"></p><div class="row"><button id="asky" class="gold">Read again</button><button id="askn">Keep my edits</button></div></dialog>
+<script id="wasm" type="application/octet-stream">@@WASM@@</script>
+<script id="pdfw" type="application/octet-stream">@@PDFW@@</script>
+<script>@@PAKO@@</script><script>@@UTIF@@</script><script>@@PDFJS@@</script>
+<script>
+@@APP@@
+@@BATCH@@
+</script></body></html>

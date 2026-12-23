@@ -1,0 +1,21 @@
+How to open Tarteesh
+====================
+
+1. Drag Tarteesh onto the Applications folder in this window.
+2. Open Tarteesh from your Applications folder.
+
+The first time, your Mac will say it cannot check the app. That is
+because Tarteesh is not registered with Apple. Only go on if you got
+this file directly from someone you know.
+
+3. Close that message.
+4. Open System Settings, choose Privacy & Security, and scroll down
+   to Security.
+5. Next to the line about Tarteesh, click Open Anyway, then confirm
+   with your password.
+
+You only need to do this once. The Open Anyway button goes away after
+about an hour. If it is not there, open Tarteesh again first.
+
+Needs macOS 14 or later. Everything stays on your Mac: Tarteesh does
+not send your artwork anywhere.

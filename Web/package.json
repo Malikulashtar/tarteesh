@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "binaryen": "^132.0.0",
+    "pako": "^2.1.0",
+    "pdfjs-dist": "^3.11.174",
+    "utif": "^3.1.0"
+  }
+}

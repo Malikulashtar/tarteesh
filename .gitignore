@@ -1,0 +1,9 @@
+.build/
+build/
+build-log.txt
+.DS_Store
+*.dmg
+tarteesh-source.tgz
+Web/node_modules/
+Web/src/
+Web/engine*
