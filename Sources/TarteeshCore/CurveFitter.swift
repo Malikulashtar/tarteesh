@@ -267,69 +267,6 @@ enum CurveFitter {
         return worst
     }
 
-    /// Replaces each true corner with a small arc that meets both sides smoothly. Cusps and joins are left alone.
-    static func round(_ f: inout Fitted, radius: Double) {
-        let old = f.path, n = old.nodes.count
-        guard radius > 0.15, n > 1 else { return }
-        /// Parameter at a given distance along a segment, measured from its start.
-        func parameter(_ c: Cubic, _ d: Double) -> Double {
-            var run = 0.0, last = c.p0
-            for k in 1...40 {
-                let q = c.point(Double(k) / 40), l = q.distance(to: last)
-                if run + l >= d { return (Double(k - 1) + (d - run) / max(l, 1e-9)) / 40 }
-                run += l; last = q
-            }
-            return 1
-        }
-        func length(_ c: Cubic) -> Double { var r = 0.0, l = c.p0; for k in 1...40 { let q = c.point(Double(k) / 40); r += q.distance(to: l); l = q }; return r }
-        func cubic(_ i: Int) -> Cubic {
-            if !old.isLine(i) { return old.segment(i) }
-            let a = old.nodes[i].point, b = old.nodes[(i + 1) % n].point
-            return Cubic(a, Vec2.lerp(a, b, 1.0 / 3), Vec2.lerp(a, b, 2.0 / 3), b)
-        }
-        // Distance to trim on each side of every corner that is to be rounded.
-        var cut = [Double](repeating: 0, count: n)
-        for i in 0..<n where old.nodes[i].kind == .corner {
-            let turn = abs(turnAngle(old.tangentIn(i), old.tangentOut(i)))
-            guard turn > 0.25 else { continue }
-            let room = 0.36 * min(length(cubic((i + n - 1) % n)), length(cubic(i)))
-            // The sharper the corner, the smaller the arc, so no tip loses more than about a quarter of the radius.
-            let half = min(turn, 2.6) / 2
-            let r = min(radius, 0.25 * radius / max(1e-6, 1 / cos(half) - 1))
-            cut[i] = min(r * tan(half), room)
-        }
-        guard cut.contains(where: { $0 > 0.1 }) else { return }
-        var nodes: [Node] = [], samples: [Int] = []
-        // Trim the segments first, then join the trimmed ends.
-        var parts: [Cubic] = []
-        for i in 0..<n {
-            var c = cubic(i)
-            let j = (i + 1) % n
-            if cut[j] > 0.1 { let r = Cubic(c.p3, c.c2, c.c1, c.p0); c = c.split(1 - parameter(r, cut[j])).0 }
-            if cut[i] > 0.1 { c = c.split(parameter(c, cut[i])).1 }
-            parts.append(c)
-        }
-        for i in 0..<n {
-            let into = parts[(i + n - 1) % n], out = parts[i]
-            if cut[i] > 0.1 {
-                let a = into.p3, b = out.p0
-                let ta = (into.p3 - into.c2).normalized, tb = (out.c1 - out.p0).normalized
-                let turn = min(2.6, abs(turnAngle(ta, tb)))
-                let k = 4.0 / 3 * tan(turn / 4) * a.distance(to: b) / max(1e-6, 2 * sin(turn / 2))
-                nodes.append(Node(point: a, handleIn: into.c2, handleOut: a + ta * k, kind: .smooth))
-                nodes.append(Node(point: b, handleIn: b - tb * k, handleOut: out.c1, kind: .smooth))
-                samples.append(f.nodeSample[i]); samples.append(f.nodeSample[i])
-            } else {
-                var node = old.nodes[i]
-                let lineIn = old.isLine((i + n - 1) % n) && cut[(i + n - 1) % n] <= 0.1, lineOut = old.isLine(i) && cut[(i + 1) % n] <= 0.1
-                node.handleIn = lineIn ? node.point : into.c2
-                node.handleOut = lineOut ? node.point : out.c1
-                nodes.append(node); samples.append(f.nodeSample[i])
-            }
-        }
-        f = Fitted(path: BezierPath(nodes: nodes, isCounter: old.isCounter), nodeSample: samples)
-    }
-
     /// Last look at the finished curves themselves: any extremum still without an anchor is divided in exactly,
     /// and spare anchors beside one are taken out.
     static func completeExtrema(_ fitted: inout Fitted, along edge: [Vec2], prominence: Double = BezierPath.extremumProminence, near gap: Double, tolerance: Double = 0.12) {
@@ -359,7 +296,7 @@ enum CurveFitter {
         var nodeSample: [Int]
     }
 
-    static func path(for edge: RefinedEdge, sampleCount: Int, isCounter: Bool, settings s: RefineSettings) -> Fitted {
+    static func path(for edge: RefinedEdge, sampleCount: Int, isCounter: Bool, settings s: RefineSettings, scan: EdgeProfile, pen: Double, tips: Double) -> Fitted {
         struct Built { var pieces: [Piece]; var guide: Guide; var start: Int; var isNew: Set<Int> }
         var built: [Built] = []
         /// Closest two anchors may stand to each other when one of them marks an extremum.
@@ -460,12 +397,12 @@ enum CurveFitter {
             }
         }
         var fitted = Fitted(path: BezierPath(nodes: nodes, isCounter: isCounter), nodeSample: samples)
-        if s.cornerRounding > 0.4 { round(&fitted, radius: min(edge.scale, 60) * 0.42 * (s.cornerRounding - 0.4) / 0.6) }
         if s.addExtrema {
             var refined = [Vec2](repeating: .zero, count: sampleCount)
             for run in edge.runs { for (i, q) in run.points.enumerated() { refined[(run.start + i) % sampleCount] = q } }
             completeExtrema(&fitted, along: refined, near: gap)
         }
+        roundTips(&fitted, amount: tips, unit: min(scan.scale, pen), scan: scan.edge, keep: { _ in false }, extrema: s.addExtrema, least: BezierPath.extremumProminence)
         return fitted
     }
 }

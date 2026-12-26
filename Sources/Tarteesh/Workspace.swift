@@ -108,15 +108,15 @@ struct DocState: Codable, Equatable {
     var export = ExportSettings()
 
     mutating func countAnchors() {
-        var kinds: [NodeKind: Int] = [:], extrema = 0
+        var kinds: [NodeKind: Int] = [:], extrema = 0, tips = 0
         for e in art.elements { for p in e.paths { for i in p.nodes.indices {
             kinds[p.nodes[i].kind, default: 0] += 1
-            if p.extremum(at: i) != nil { extrema += 1 }
+            if p.extremum(at: i) != nil { extrema += 1 } else if p.nodes[i].tip == true, p.nodes[i].kind.isSmooth { tips += 1 }
         } } }
         report.anchors = art.nodeCount
         report.symmetric = kinds[.symmetric] ?? 0; report.smooth = kinds[.smooth] ?? 0
         report.corners = kinds[.corner] ?? 0; report.cusps = kinds[.cusp] ?? 0
-        report.extrema = extrema
+        report.extrema = extrema; report.tips = tips
     }
 }
 

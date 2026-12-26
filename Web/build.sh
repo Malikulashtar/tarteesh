@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 SWIFTC="${SWIFTC:-swiftc}"
 [ -d node_modules ] || npm ci
 rm -rf src; mkdir src
-for f in Geometry Document InkField ContourTracer EdgeAnalysis EdgeRefiner CurveFitter RefineEngine Editing Extrema MasterFitter; do sed 's/^import Foundation/import WASILibc/' "../Sources/TarteeshCore/$f.swift" > src/$f.swift; done
+for f in Geometry Document InkField ContourTracer EdgeAnalysis EdgeRefiner CurveFitter RefineEngine Editing Extrema Tips MasterFitter; do sed 's/^import Foundation/import WASILibc/' "../Sources/TarteeshCore/$f.swift" > src/$f.swift; done
 cp Bridge.swift src/
 B="$WASM_SDK/6.0.3-RELEASE-wasm32-unknown-wasi/wasm32-unknown-wasi"
 "$SWIFTC" -target wasm32-unknown-wasi -sdk "$B"/WASI.sdk -resource-dir "$B"/swift.xctoolchain/usr/lib/swift_static -static-stdlib -O -wmo -parse-as-library -swift-version 5 -module-name TarteeshWeb src/*.swift -o engine.wasm \

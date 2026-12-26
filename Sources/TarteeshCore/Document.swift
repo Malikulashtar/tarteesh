@@ -37,6 +37,8 @@ public struct Node: Codable, Hashable, Sendable {
     public var kind: NodeKind
     /// Set on anchors that were added to mark an extremum. Absent in projects saved before the feature existed.
     public var inserted: Bool?
+    /// Set on the anchors that shape a rounded tip or stroke end. Absent in projects saved before the feature existed.
+    public var tip: Bool?
     public init(point: Vec2, handleIn: Vec2, handleOut: Vec2, kind: NodeKind) {
         self.point = point; self.handleIn = handleIn; self.handleOut = handleOut; self.kind = kind
     }
@@ -125,7 +127,7 @@ public enum Preset: String, Codable, CaseIterable, Identifiable, Sendable {
     public var summary: String {
         switch self {
         case .subtle: return "Stays closest to the scan. Clears pixel steps and small ripples, with a few more nodes."
-        case .professional: return "Redraws letters in clean single sweeps, with nodes on corners and extrema. Bumps go and worn ends are completed."
+        case .professional: return "Redraws letters in clean single sweeps with lightly rounded tips, and nodes on the extrema. Bumps go and worn ends are completed."
         case .precision: return "The fewest nodes and the smoothest curves. Small irregularities are reshaped, so protect details by hand."
         }
     }
@@ -135,7 +137,7 @@ public enum Preset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .subtle:
             s.curveSmoothness = 0.25; s.anchorReduction = 0.25; s.shapePreservation = 0.85
             s.cornerSensitivity = 0.60; s.handleOptimization = 0.35; s.detailPreservation = 0.80
-            s.cornerRounding = 0.10; s.strokeStraightness = 0.10
+            s.cornerRounding = 0.20; s.strokeStraightness = 0.10
         case .professional:
             s.curveSmoothness = 0.55; s.anchorReduction = 0.55; s.shapePreservation = 0.65
             s.cornerSensitivity = 0.50; s.handleOptimization = 0.60; s.detailPreservation = 0.55
@@ -143,7 +145,7 @@ public enum Preset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .precision:
             s.curveSmoothness = 0.80; s.anchorReduction = 0.75; s.shapePreservation = 0.45
             s.cornerSensitivity = 0.45; s.handleOptimization = 0.80; s.detailPreservation = 0.35
-            s.cornerRounding = 0.35; s.strokeStraightness = 0.50
+            s.cornerRounding = 0.30; s.strokeStraightness = 0.50
         }
         return s
     }
@@ -176,12 +178,14 @@ public struct RefineSettings: Codable, Hashable, Sendable {
     public var detailPreservation = 0.55
     /// Change in stroke thickness, in source pixels. 0 leaves strokes as written.
     public var strokeThickness = 0.0
-    /// Softens corners. Up to 0.4 only weak, unintended ones; above that, true corners are rounded too.
+    /// Rounds the tips of strokes and dots. 0.25 is the light rounding of a cut nib, 0 leaves them pointed.
     public var cornerRounding = 0.25
     /// Steadies long strokes that waver from a clean line or a single sweep.
     public var strokeStraightness = 0.30
     /// Puts an anchor with level or upright handles at every leftmost, rightmost, topmost and bottommost point of the curves.
     public var addExtrema = true
+    /// Rounding of tips, where 1 is the usual light one.
+    var tipRounding: Double { cornerRounding <= 0.25 ? cornerRounding / 0.25 : 1 + (cornerRounding - 0.25) * 2.4 }
     public init() {}
 
     // Projects saved before a control existed open with that control at rest.

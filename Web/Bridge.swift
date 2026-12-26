@@ -70,7 +70,7 @@ public func tt_refine(_ p: UnsafePointer<Double>, _ strokes: Int32, _ keep: Int3
             out.append(path.isCounter ? 1 : 0); out.append(Double(path.nodes.count))
             for (i, n) in path.nodes.enumerated() {
                 out += [n.point.x, n.point.y, n.handleIn.x, n.handleIn.y, n.handleOut.x, n.handleOut.y,
-                        n.kind == .symmetric ? 0 : n.kind == .smooth ? 1 : n.kind == .corner ? 2 : 3, item.segmentShift[pi][i], n.inserted == true ? 1 : 0]
+                        n.kind == .symmetric ? 0 : n.kind == .smooth ? 1 : n.kind == .corner ? 2 : 3, item.segmentShift[pi][i], n.tip == true ? 2 : n.inserted == true ? 1 : 0]
             }
         }
     }

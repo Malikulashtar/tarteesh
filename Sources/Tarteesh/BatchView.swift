@@ -344,9 +344,9 @@ private struct BatchPanel: View {
                     Text(preset?.summary ?? "Custom settings.").font(.system(size: 11.5)).foregroundStyle(Color.tDim).fixedSize(horizontal: false, vertical: true)
                 }
                 PanelSection("Refinement") {
-                    slider("Corner rounding", "Up to 40, softens only weak corners that look unintended. Above that, true corners are rounded too.", \.cornerRounding)
+                    slider("Corner rounding", "Rounds the tips of strokes and dots. 25 is the light rounding of a cut nib, 0 leaves them pointed. Joins stay sharp.", \.cornerRounding)
                     slider("Curve smoothness", "Longer ripples along the edge count as roughness as this goes up.", \.curveSmoothness)
-                    slider("Stroke straightness", "Steadies long strokes that waver. A lean or a bow is kept.", \.strokeStraightness)
+                    slider("Stroke straightness", "Draws strokes in one sweep and irons out wobbles, flat spots and elbows. Higher goes further. A lean or a bow is kept.", \.strokeStraightness)
                     slider("Shape preservation", "Limits how far any part of the edge may move.", \.shapePreservation)
                     slider("Anchor point optimization", "Fewer anchors as this goes up, while the curve still follows the edge.", \.anchorReduction)
                     slider("Detail preservation", "Keeps small features that stand out from the edge around them.", \.detailPreservation)

@@ -31,6 +31,10 @@ enum MasterFitter {
         var waver: Double
         /// Sides that bow less than this share of their length are drawn straight.
         var straight: Double
+        /// How far a stroke may leave the scan to run on in one clean sweep, relative to its width.
+        var sweep: Double
+        /// Length over which a stroke is steadied, in stroke widths.
+        var stiffness: Double
 
         init(_ s: RefineSettings) {
             let smooth = s.curveSmoothness, fewer = s.anchorReduction, loose = 1 - s.shapePreservation, plain = 1 - s.detailPreservation
@@ -46,6 +50,8 @@ enum MasterFitter {
             cornerTurn = 0.75 - 0.5 * s.cornerSensitivity
             waver = 0.02 + 0.09 * s.strokeStraightness
             straight = 0.006 + 0.020 * s.strokeStraightness
+            sweep = 0.036 + 0.144 * s.strokeStraightness
+            stiffness = 2.4 + 12 * s.strokeStraightness
         }
     }
 
@@ -150,6 +156,8 @@ enum MasterFitter {
         /// Lasting distance from the scan that is still the same shape, at each sample.
         let tol: [Double]
         var knots: [Knot] = []
+        /// Raises the wish for even curvature while strokes are being swept.
+        var ease = 1.0
         /// For every sample, the segment it belongs to and its place on it.
         var seg: [Int], t: [Double], dev: [Double]
 
@@ -263,12 +271,12 @@ enum MasterFitter {
                     sum += trust[j] * cc * cc * log(1 + x * x)
                 } }
                 for i in touched {
-                    let L = span(i), e = (i + 1) % m, h = 0.36 * L, lam = Self.handle * max(4, mass[i])
+                    let L = span(i), e = (i + 1) % m, h = 0.36 * L, lam = Self.handle * ease * max(4, mass[i])
                     let a = knots[i], b = knots[e]
                     if first[i] >= 0 { let d = (a.isSmooth ? a.hout : a.vout.length) - h; sum += lam * d * d }
                     if first[e] >= 0 { let d = (b.isSmooth ? b.hin : b.vin.length) - h; sum += lam * d * d }
                 }
-                if m > 1 { for k in 0..<m where knots[k].isSmooth && first[k] >= 0 { sum += rules.flow * max(4, min(mass[(k + m - 1) % m], mass[k])) * jump(k) * jump(k) } }
+                if m > 1 { for k in 0..<m where knots[k].isSmooth && first[k] >= 0 { sum += ease * rules.flow * max(4, min(mass[(k + m - 1) % m], mass[k])) * jump(k) * jump(k) } }
                 for k in free { let (d, hold) = drift(k); sum += hold.x * d.x * d.x + hold.y * d.y * d.y }
                 return sum
             }
@@ -350,7 +358,7 @@ enum MasterFitter {
                 }
                 // Where the edge does not say how long a handle should be, it takes the length it has on a round arc.
                 for i in touched {
-                    let L = span(i), e = (i + 1) % m, h = 0.36 * L, lam = Self.handle * max(4, mass[i])
+                    let L = span(i), e = (i + 1) % m, h = 0.36 * L, lam = Self.handle * ease * max(4, mass[i])
                     idx.removeAll(keepingCapacity: true); J.removeAll(keepingCapacity: true)
                     let a = knots[i], b = knots[e]
                     let da = a.isSmooth ? a.dir : (a.lockOut ?? (a.vout.length > 1e-6 ? a.vout.normalized : (b.p - a.p).normalized))
@@ -390,7 +398,7 @@ enum MasterFitter {
                         let o = first[k]
                         idx.append(o); J.append(turnN.x * (fi - fo)); idx.append(o + 1); J.append(turnN.y * (fi - fo))
                         idx.append(o + 2); J.append(2 * kin * unit / K.hin); idx.append(o + 3); J.append(-2 * kout * unit / K.hout)
-                        add(idx, J, r, rules.flow * max(4, min(mass[a], mass[k])))
+                        add(idx, J, r, ease * rules.flow * max(4, min(mass[a], mass[k])))
                     }
                 }
                 // Anchors stay near where the pen left them.
@@ -423,8 +431,9 @@ enum MasterFitter {
                         if let l = K.lockOut { K.vout = l * max(0.06 * before, min(0.85 * before, K.vout.dot(l) + g[at])) }
                         else { K.vout += Vec2(g[at], g[at + 1]); K.vout = Self.keep(Self.aim(K.vout, K.aimOut), before) }
                     } else {
-                        K.hin = max(0.06 * behind, min(0.85 * behind, K.hin + g[o + 2]))
-                        K.hout = max(0.06 * before, min(0.85 * before, K.hout + g[o + 3]))
+                        let least = ease > 1 ? 0.15 : 0.06
+                        K.hin = max(least * behind, min(0.85 * behind, K.hin + g[o + 2]))
+                        K.hout = max(least * before, min(0.85 * before, K.hout + g[o + 3]))
                         if K.kind == .free { K.dir = K.dir.rotated(by: max(-0.3, min(0.3, g[o + 4]))).normalized }
                     }
                     knots[k] = K
@@ -626,8 +635,6 @@ enum MasterFitter {
         if n > 8 * reach {
             var turn = [Double](repeating: 0, count: n)
             for i in 0..<n { turn[i] = turnAngle(sums.direction(wrap(i - 2 * reach), wrap(i - 2 * reach) + reach), sums.direction(wrap(i + reach), wrap(i + reach) + reach)) }
-            let way: Double = p.isCounter ? -1 : 1
-            _ = way
             var i = 0
             while i < n {
                 let v = abs(turn[i])
@@ -641,6 +648,38 @@ enum MasterFitter {
                 i += 1
             }
             list.sort { $0.index < $1.index }
+        }
+
+        // A dot is a diamond. Where ink has blunted one of its corners, the turn is still packed into a short stretch.
+        let area = abs(Polygon.signedArea(p.base)), around = Double(n) * h
+        if !p.isCounter, 4 * Double.pi * area / (around * around) > 0.42, Box(points: p.base).width < 2.9 * pen, Box(points: p.base).height < 2.9 * pen, list.count >= 2 {
+            var grew = true
+            while grew, list.count < 8 {
+                grew = false
+                for a in 0..<list.count {
+                    let i = list[a].index, count = gap(i, list[(a + 1) % list.count].index), z = max(zone(i), Int(0.12 * p.scale / h))
+                    let long = Double(count) * h
+                    guard long > 0.7 * p.scale, count > 6 * z else { continue }
+                    // Direction along the run, clear of the corners at its ends.
+                    let arm = max(3, Int(0.16 * p.scale / h))
+                    guard count > 2 * z + 4 * arm else { continue }
+                    let spread = max(arm, Int(0.24 * p.scale / h))
+                    let whole = turnAngle(sums.direction(wrap(i + z), wrap(i + z) + arm), sums.direction(wrap(i + count - z - arm), wrap(i + count - z - arm) + arm))
+                    guard whole > 0.75 else { continue }
+                    var best = 0.0, at = 0
+                    for k in (z + arm + spread / 2)...max(z + arm + spread / 2, count - z - arm - spread / 2) where k + spread / 2 + arm < count {
+                        let x = wrap(i + k - spread / 2 - arm), y = wrap(i + k + spread / 2)
+                        let v = turnAngle(sums.direction(x, x + arm), sums.direction(y, y + arm))
+                        if v > best { best = v; at = k }
+                    }
+                    guard best > 0.75, best > 0.58 * whole else { continue }
+                    let j = wrap(i + at)
+                    list.append(Corner(index: j, turn: best, point: p.base[j]))
+                    list.sort { $0.index < $1.index }
+                    grew = true
+                    break
+                }
+            }
         }
 
         // Bumps and nicks: the edge leaves its line for a short way, not far, and then carries on as before.
@@ -736,6 +775,13 @@ enum MasterFitter {
                         spot.reach = 0.8 + 0.03 * w[i]
                     }
                 }
+                // Both sides carry on in nearly the same direction: a snag on a bend, not a corner.
+                let most = min(Double(gap(prev, i)), Double(gap(i, next))) * h
+                if abs(turnAngle(A.1, B.1)) < 0.5, abs(c.turn) < 1.3, most > 1.4 * w[i], give[i] > 0.5 {
+                    let z = zone(i)
+                    for k in -z...z { trust[wrap(i + k)] = 0 }
+                    continue
+                }
                 let z = zone(i)
                 for k in -z...z { trust[wrap(i + k)] = 0 }
             }
@@ -744,8 +790,62 @@ enum MasterFitter {
         return spots.sorted { $0.index < $1.index }
     }
 
+    /// The smoothest line the hand could have meant: from corner to corner, curvature changes as little as it can
+    /// while the line stays within a narrow band around the scan. Wavers, flat spots and elbows spread out and vanish.
+    /// Anything that reaches out of the band is part of the letter and is followed.
+    static func steadied(_ p: EdgeProfile, _ r: Rules, gap: [Double], corners: [Spot], trust: [Double], w: [Double], give: [Double], pen: Double) -> [Vec2] {
+        let n = p.edge.count, h = p.step
+        guard r.sweep > 0.001, n > 16 else { return p.base }
+        let broad = w.map { max(min($0, pen), 0.55 * pen) }
+        let room = (0..<n).map { min(max(0.5, min(r.sweep * broad[$0], 0.16 * w[$0])) * give[$0], max(0.2, 0.24 * gap[$0])) }
+        var out = p.base
+        let k = corners.count
+        for c in 0..<max(1, k) {
+            let from = k > 0 ? corners[c].index : 0
+            var to = k > 0 ? corners[(c + 1) % k].index : n
+            if k > 0, to <= from { to += n }
+            let count = k > 0 ? to - from + 1 : n
+            guard count >= 9 else { continue }
+            let ids = (0..<count).map { (from + $0) % n }
+            var q = ids.map { p.base[$0] }
+            if k > 0 { q[0] = corners[c].home; q[count - 1] = corners[(c + 1) % k].home }
+            // Tight bends are held less stiffly. They are measured inside the run, so that a corner at its end does not count.
+            let long = Double(count) * h
+            var bend = [Double](repeating: 1e-4, count: count)
+            for i in 0..<count {
+                let far = k > 0 ? min(i, count - 1 - i) : n / 4
+                let a = min(max(3, Int(0.55 * broad[ids[i]] / h)), far)
+                guard a >= 3 else { continue }
+                func at(_ j: Int) -> Vec2 { q[k > 0 ? j : (j + count) % count] }
+                bend[i] = max(1e-4, abs(turnAngle(at(i) - at(i - a), at(i + a) - at(i))) / (Double(a) * h))
+            }
+            if k > 0 {
+                // Next to the ends the arms are too short to tell, so the closest sure reading is used.
+                let sure = min(count / 2, max(3, Int(0.3 * broad[ids[0]] / h)))
+                for i in 0..<sure { bend[i] = bend[sure]; bend[count - 1 - i] = bend[count - 1 - sure] }
+            }
+            bend = EdgeAnalyzer.runningMax(bend, radius: max(1, Int(p.scale * 0.12 / h)))
+            var wv = (0..<count).map { max(6, min(r.stiffness * broad[ids[$0]] * give[ids[$0]], 4 / bend[$0], k > 0 ? max(5, long * 1.2) : .infinity)) }
+            wv = EdgeAnalyzer.boxBlur(wv.map { log($0) }, radius: min((count - 1) / 2, max(1, Int(max(3, p.scale * 0.35) / h)))).map { exp($0) }
+            let believed = ids.map { trust[$0] > 0 }
+            var weight = believed.map { $0 ? 1.0 : 1e-4 }
+            if k > 0 { weight[0] = 1e3; weight[count - 1] = 1e3 }
+            var f = q
+            for _ in 0..<18 {
+                f = k > 0 ? Fairing.open(q, weights: weight, wavelength: wv, step: h) : Fairing.closed(q, weights: weight, wavelength: wv, step: h)
+                for i in (k > 0 ? 1 : 0)..<(k > 0 ? count - 1 : count) where believed[i] {
+                    let a = f[k > 0 ? i - 1 : (i - 1 + count) % count], b = f[k > 0 ? i + 1 : (i + 1) % count]
+                    let d = abs((q[i] - f[i]).cross((b - a).normalized)) / room[ids[i]]
+                    weight[i] = max(3, min(1e3, weight[i] * max(0.4, min(3, d * d))))
+                }
+            }
+            for i in 0..<count where k == 0 || (i > 0 && i < count - 1) { out[ids[i]] = f[i] }
+        }
+        return out
+    }
+
     /// Turning points of the edge once ripples are looked past, as places for level and upright anchors.
-    static func extrema(_ p: EdgeProfile, _ r: Rules, corners: [Spot], trust: [Double], w: [Double], give: [Double], pen: Double) -> [Knot] {
+    static func extrema(_ p: EdgeProfile, _ line: [Vec2], _ r: Rules, corners: [Spot], trust: [Double], w: [Double], give: [Double], pen: Double) -> [Knot] {
         let n = p.edge.count, h = p.step
         let bend = EdgeAnalyzer.runningMax((0..<n).map { max(abs(p.turnLong[$0]) / p.armLong[$0], 1e-4) }, radius: max(1, Int(p.scale * 0.12 / h)))
         var wave = (0..<n).map { max(5, min(r.ripple * w[$0] * give[$0], 3.2 / bend[$0])) }
@@ -759,7 +859,7 @@ enum MasterFitter {
             let count = k > 0 ? to - from + 1 : n
             guard count >= 9 else { continue }
             let ids = (0..<count).map { (from + $0) % n }
-            var q = ids.map { p.edge[$0] }
+            var q = ids.map { line[$0] }
             if k > 0 { q[0] = corners[c].home; q[count - 1] = corners[(c + 1) % k].home }
             let wv = ids.map { k > 0 ? min(wave[$0], max(4, Double(count) * h * 0.8)) : wave[$0] }
             var weight = ids.map { max(trust[$0], 1e-5) }
@@ -796,7 +896,7 @@ enum MasterFitter {
 
     // MARK: Whole path
 
-    static func path(for source: EdgeProfile, settings s: RefineSettings, pen: Double, strokes: [DetailStroke]) -> CurveFitter.Fitted {
+    static func path(for source: EdgeProfile, settings s: RefineSettings, pen: Double, strokes: [DetailStroke], tips: Double) -> CurveFitter.Fitted {
         let p = abs(s.strokeThickness) > 1e-6 ? source.offset(by: s.strokeThickness / 2) : source
         let n = p.edge.count
         let rules = Rules(s)
@@ -814,18 +914,21 @@ enum MasterFitter {
         for i in 0..<n { give[i] *= max(0.35, min(1, 0.25 + p.gap[i] / 12)) }
         var trust = [Double](repeating: 1, count: n)
         let spots = corners(p, s, rules, pen: pen, w: w, give: give, trust: &trust)
-        let o = Outline(p.base, step: p.step, width: w, trust: trust, give: give, pen: pen, rules: rules)
+        // The clearest reading of a gap is its narrowest one nearby.
+        let gap = EdgeAnalyzer.runningMax(p.gap.map { -$0 }, radius: max(2, Int(0.2 * p.scale / p.step))).map { -$0 }
+        let line = steadied(p, rules, gap: gap, corners: spots, trust: trust, w: w, give: give, pen: pen)
+        let o = Outline(line, step: p.step, width: w, trust: trust, give: give, pen: pen, rules: rules)
         var knots = spots.map { c -> Knot in
             var k = Knot(kind: .corner, sample: Double(c.index), p: c.home)
             k.home = c.home; k.reach = c.reach; k.turn = c.turn
             return k
         }
-        knots += extrema(p, rules, corners: spots, trust: trust, w: w, give: give, pen: pen)
+        knots += extrema(p, line, rules, corners: spots, trust: trust, w: w, give: give, pen: pen)
         knots.sort { $0.sample < $1.sample }
         // An outline needs two anchors to stand on.
         while knots.count < 2 {
             let at = knots.isEmpty ? 0 : (Int(knots[0].sample) + n / 2) % n
-            knots.append(free(p.base, at, n)); knots.sort { $0.sample < $1.sample }
+            knots.append(free(line, at, n)); knots.sort { $0.sample < $1.sample }
         }
         o.knots = knots
         func rest(_ list: [Int]) {
@@ -835,13 +938,13 @@ enum MasterFitter {
                 if a.isSmooth { o.knots[i].hout = L } else {
                     let g = max(1, min(Int(o.span(i) / p.step / 3), Int(max(3, 0.25 * w[Int(a.sample)]) / p.step)))
                     let z = min(g, max(1, Int(2 / p.step)))
-                    o.knots[i].vout = (p.base[(Int(a.sample) + z + g) % n] - p.base[(Int(a.sample) + z) % n]).normalized * L
+                    o.knots[i].vout = (line[(Int(a.sample) + z + g) % n] - line[(Int(a.sample) + z) % n]).normalized * L
                     o.knots[i].aimOut = o.knots[i].vout.normalized
                 }
                 if b.isSmooth { o.knots[e].hin = L } else {
                     let g = max(1, min(Int(o.span(i) / p.step / 3), Int(max(3, 0.25 * w[Int(b.sample)]) / p.step)))
                     let z = min(g, max(1, Int(2 / p.step)))
-                    o.knots[e].vin = (p.base[(Int(b.sample) - z - g + 2 * n) % n] - p.base[(Int(b.sample) - z + 2 * n) % n]).normalized * L
+                    o.knots[e].vin = (line[(Int(b.sample) - z - g + 2 * n) % n] - line[(Int(b.sample) - z + 2 * n) % n]).normalized * L
                     o.knots[e].aimIn = o.knots[e].vin.normalized
                 }
             }
@@ -858,7 +961,7 @@ enum MasterFitter {
         /// Puts an anchor into segment i at a sample and refits its surroundings. Returns the strain left around it.
         func insert(_ i: Int, _ at: Int, corner: Bool, lasting: Bool) -> Double {
             let m = o.knots.count, pos = o.wrap(at)
-            var K = free(p.base, pos, n)
+            var K = free(line, pos, n)
             K.hin = 0.2 * o.span(i); K.hout = K.hin
             if corner {
                 K.kind = .corner; K.turn = p.turnMid[pos]; K.home = p.edge[pos]; K.p = K.home
@@ -1037,7 +1140,7 @@ enum MasterFitter {
             let m = o.knots.count, c = o.curve(i), (x, y) = c.split(turn.t)
             // Its place on the scan: the closest sample of the segment.
             var best = Int(o.knots[i].sample) + 1, near = Double.infinity
-            for k in o.samples(i) { let d = (p.base[o.wrap(k)] - x.p3).lengthSquared; if d < near { near = d; best = k } }
+            for k in o.samples(i) { let d = (line[o.wrap(k)] - x.p3).lengthSquared; if d < near { near = d; best = k } }
             let first = Int(o.knots[i].sample), last = first + Int(o.span(i) / p.step)
             best = max(first + 1, min(last - 1, best))
             var K = Knot(kind: turn.upright ? .upright : .level, sample: Double(o.wrap(best)), p: x.p3)
@@ -1107,7 +1210,94 @@ enum MasterFitter {
         mend()
         markAll()
         thin()
-        return finish(o, p, s, pen: pen)
+        sweep(o, pen: pen, least: least, gap: gap)
+        markAll()
+        return finish(o, p, s, pen: pen, tips: tips)
+    }
+
+    /// Draws every stroke in one sweep. A hand that trembles leaves wavers, flat spots and elbows that are not part of
+    /// the letter: wherever the outline runs more evenly without an anchor and still keeps to the stroke, the anchor goes.
+    private static func sweep(_ o: Outline, pen: Double, least: Double, gap: [Double]) {
+        let c = o.rules.sweep
+        /// How far the outline may leave the scan at a sample.
+        func room(_ j: Int) -> Double { min(0.35 * max(0.7, min(c * max(min(o.w[j], pen), 0.55 * pen), 0.17 * o.w[j])) * o.give[j], 0.2 + 0.12 * gap[j]) }
+        /// The largest distance from the scan along a segment, in shares of what is allowed there.
+        func strain(_ i: Int) -> Double {
+            var x = 0.0
+            for k in o.samples(i) { let j = o.wrap(k); if o.trust[j] > 0 { x = max(x, abs(o.dev[j]) / room(j)) } }
+            return x
+        }
+        /// Evenness of the outline around a segment: the bending that is not shared out along it.
+        typealias State = ([Knot], [Int], [Double], [Double])
+        func state() -> State { (o.knots, o.seg, o.t, o.dev) }
+        func restore(_ s: State) { (o.knots, o.seg, o.t, o.dev) = s }
+
+        /// Refits without `count` anchors from k on. Keeps the result if the stroke still lies where it was written.
+        func without(_ k: Int, _ count: Int, limit: Double) -> Bool {
+            let m = o.knots.count
+            guard m - count >= 2 else { return false }
+            let before = state(), a = (k + m - 1) % m
+            let gone = Set((0..<count).map { (k + $0) % m })
+            let around = window(a, 2 + count, m).filter { i in !gone.contains(i) && i != a }.map(strain).max() ?? 0
+            let whole = (0..<count).reduce(o.span(a)) { $0 + o.span((k + $1) % m) }
+            let first = o.span(a), last = o.span((k + count - 1) % m)
+            var map = [Int](repeating: 0, count: m), kept: [Knot] = []
+            for i in 0..<m { if gone.contains(i) { map[i] = -1 } else { map[i] = kept.count; kept.append(o.knots[i]) } }
+            let A = map[a], M = kept.count, E = (A + 1) % M
+            let g0 = min(3, whole / max(first, 1e-6)), g1 = min(3, whole / max(last, 1e-6))
+            if kept[A].isSmooth { kept[A].hout = min(0.6 * whole, kept[A].hout * g0) } else { kept[A].vout = kept[A].vout * g0 }
+            if kept[E].isSmooth { kept[E].hin = min(0.6 * whole, kept[E].hin * g1) } else { kept[E].vin = kept[E].vin * g1 }
+            for j in 0..<o.n { o.seg[j] = map[o.seg[j]] < 0 ? A : map[o.seg[j]] }
+            o.knots = kept
+            o.assign([A])
+            o.solve(window(A, 1, M), rounds: 10, from: 1.5 * c, to: c)
+            let area = window(A, 2, M).filter { $0 != A }.map(strain).max() ?? 0
+            if strain(A) <= limit, area <= max(1, around), o.turnBacks(A, least: least).isEmpty { return true }
+            restore(before)
+            return false
+        }
+        o.ease = 6
+        defer { o.ease = 1 }
+        for _ in 0..<3 {
+            let start = o.knots.count
+            // Wavers first: two slight turns the same way, with or without an anchor between them.
+            var k = 0
+            while k < o.knots.count {
+                let m = o.knots.count
+                var done = false
+                for count in [2, 3] where m > count + 2 {
+                    let e = (k + count - 1) % m, A = o.knots[k], B = o.knots[e]
+                    guard A.kind == B.kind, A.kind == .upright || A.kind == .level, count == 2 || o.knots[(k + 1) % m].kind == .free else { continue }
+                    let high = A.kind == .upright ? abs(A.p.x - B.p.x) : abs(A.p.y - B.p.y), long = A.p.distance(to: B.p)
+                    guard high < 2.2 * room(o.wrap(Int(A.sample))), high < 0.24 * long else { continue }
+                    if without(k, count, limit: 1.15) { done = true; break }
+                }
+                if done { k = max(0, k - 3) } else { k += 1 }
+            }
+            // Then anchors that only follow a bend the hand did not mean.
+            for count in [2, 1] {
+                k = 0
+                while k < o.knots.count {
+                    let m = o.knots.count
+                    // Close beside a corner, an anchor of its own only makes a hook.
+                    let hook = count == 1 && m > 3 && ((!o.knots[(k + m - 1) % m].isSmooth && o.span((k + m - 1) % m) < 0.4 * pen) || (!o.knots[(k + 1) % m].isSmooth && o.span(k) < 0.4 * pen))
+                    if m > count + 1, (0..<count).allSatisfy({ o.knots[(k + $0) % m].kind == .free }), without(k, count, limit: hook ? 3.5 : 1) { continue }
+                    k += 1
+                }
+            }
+            if o.knots.count == start { break }
+        }
+        // What is left is evened out: curvature should run through every anchor without a jolt.
+        for _ in 0..<2 {
+            for k in o.knots.indices where o.knots[k].isSmooth {
+                let m = o.knots.count, before = state(), area = window(k, 2, m), around = area.map(strain).max() ?? 0, jolt = o.jump(k)
+                let K = o.knots[k], stub = K.hin < 0.15 * o.span((k + m - 1) % m) || K.hout < 0.15 * o.span(k)
+                guard jolt > 0.15 || stub else { continue }
+                o.ease = 25
+                o.solve(window(k, 1, m), rounds: 8, from: c, to: c)
+                if (area.map(strain).max() ?? 0) > max(stub ? 2.4 : 1, around) || (o.jump(k) > jolt && !stub) { restore(before) }
+            }
+        }
     }
 
     private static func free(_ q: [Vec2], _ i: Int, _ n: Int) -> Knot {
@@ -1120,7 +1310,7 @@ enum MasterFitter {
         2 * r + 1 >= m ? Array(0..<m) : (-r...r).map { ((i + $0) % m + m) % m }
     }
 
-    private static func finish(_ o: Outline, _ p: EdgeProfile, _ s: RefineSettings, pen: Double) -> CurveFitter.Fitted {
+    private static func finish(_ o: Outline, _ p: EdgeProfile, _ s: RefineSettings, pen: Double, tips: Double) -> CurveFitter.Fitted {
         var nodes: [Node] = []
         for k in o.knots {
             var node = Node(point: k.p, handleIn: k.into, handleOut: k.out, kind: k.kind == .corner ? (abs(k.turn) > 1.75 ? .cusp : .corner) : .smooth)
@@ -1141,8 +1331,10 @@ enum MasterFitter {
         }
         var fitted = CurveFitter.Fitted(path: BezierPath(nodes: nodes, isCounter: p.isCounter), nodeSample: o.knots.map { min(o.n - 1, max(0, Int($0.sample))) })
         CurveFitter.completeExtrema(&fitted, along: p.base, prominence: max(0.4, 0.013 * pen), near: max(2, 0.1 * pen), tolerance: 0.45)
+        CurveFitter.gatherAnchors(&fitted, within: max(1.2, 0.055 * min(p.scale, pen)))
+        CurveFitter.roundTips(&fitted, amount: tips, unit: min(p.scale, pen), scan: p.edge, keep: { o.give[o.wrap($0)] < 0.45 && p.gap[o.wrap($0)] > 4 }, extrema: true, least: max(0.4, 0.013 * pen))
+        CurveFitter.completeExtrema(&fitted, along: p.base, prominence: max(0.4, 0.013 * pen), near: max(2, 0.1 * pen), tolerance: 0.3)
         for i in fitted.path.nodes.indices { fitted.path.nodes[i].inserted = fitted.path.extremum(at: i) != nil ? true : nil }
-        if s.cornerRounding > 0.4 { CurveFitter.round(&fitted, radius: min(p.scale, 60) * 0.42 * (s.cornerRounding - 0.4) / 0.6) }
         return fitted
     }
 }

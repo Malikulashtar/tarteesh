@@ -340,7 +340,7 @@ final class CanvasView: NSView {
                 let on = model.nodes.contains(NodeRef(element: e.id, path: pi, node: ni))
                 var target = on ? picked : open
                 if !on, n.kind.isSmooth, v.extrema || v.between {
-                    if p.extremum(at: ni) != nil { if v.extrema { target = extrema } } else if v.between { target = between }
+                    if p.extremum(at: ni) != nil { if v.extrema { target = extrema } } else if v.between, n.tip != true { target = between }
                 }
                 switch n.kind {
                 case .symmetric:

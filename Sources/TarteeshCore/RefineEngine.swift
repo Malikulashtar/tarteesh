@@ -59,6 +59,8 @@ public struct FidelityReport: Codable, Hashable, Sendable {
     /// Anchors that mark an extremum, and how many of them were added for it.
     public var extrema: Int?
     public var extremaAdded: Int?
+    /// Anchors that shape rounded tips and do not sit on an extremum themselves.
+    public var tips: Int?
     public init() {}
 }
 
@@ -186,13 +188,14 @@ public enum RefineEngine {
             var own = settings
             if let only = extremaOnly, !only.contains(ids[list[j].element]) { own.addExtrema = false }
             // A dot is one press of the pen: its corners are always meant, even where ink has softened them.
-            if dots[list[j].element] { own.cornerSensitivity = min(1, own.cornerSensitivity + 0.15); own.cornerRounding = own.cornerRounding > 0.4 ? own.cornerRounding : 0 }
+            if dots[list[j].element] { own.cornerSensitivity = min(1, own.cornerSensitivity + 0.15); own.cornerRounding = 0 }
+            let tips = settings.tipRounding
             let fitted: CurveFitter.Fitted
             if own.addExtrema {
-                fitted = MasterFitter.path(for: p, settings: own, pen: scan.penWidth, strokes: near)
+                fitted = MasterFitter.path(for: p, settings: own, pen: scan.penWidth, strokes: near, tips: tips)
             } else {
                 let edge = EdgeRefiner.refine(p, settings: own, pen: scan.penWidth, strokes: near)
-                fitted = CurveFitter.path(for: edge, sampleCount: p.edge.count, isCounter: p.isCounter, settings: own)
+                fitted = CurveFitter.path(for: edge, sampleCount: p.edge.count, isCounter: p.isCounter, settings: own, scan: p, pen: scan.penWidth, tips: tips)
             }
             let (shift, sum, count, bins) = measure(fitted, against: p)
             return Done(path: fitted.path, shift: shift, sum: sum, count: count, bins: bins, area: abs(fitted.path.signedArea) * (p.isCounter ? -1 : 1))
@@ -214,6 +217,7 @@ public enum RefineEngine {
                 report.maxShift = max(report.maxShift, r.shift.max() ?? 0)
                 report.extrema = (report.extrema ?? 0) + r.path.extremumCount
                 report.extremaAdded = (report.extremaAdded ?? 0) + r.path.nodes.reduce(0) { $0 + ($1.inserted == true ? 1 : 0) }
+                report.tips = (report.tips ?? 0) + r.path.nodes.indices.reduce(0) { $0 + (r.path.nodes[$1].tip == true && r.path.nodes[$1].kind.isSmooth && r.path.extremum(at: $1) == nil ? 1 : 0) }
                 for node in r.path.nodes {
                     switch node.kind {
                     case .symmetric: report.symmetric += 1
@@ -260,8 +264,8 @@ public enum RefineEngine {
             if b < a || (b == a && m == 1) { b += n }
             if b == a { shift[i] = Polygon.distance(p.edge[a % n], polys[i][0], polys[i][polys[i].count - 1]); continue }
             if m == 1 { b = a + n }
-            // Rounded corners add short pieces, so look two pieces either way.
-            let near = Set((-2...2).map { ((i + $0) % m + m) % m })
+            // Rounded tips add short pieces, so look three pieces either way.
+            let near = Set((-3...3).map { ((i + $0) % m + m) % m })
             for k in a..<b {
                 let q = p.edge[k % n]
                 var d = Double.infinity

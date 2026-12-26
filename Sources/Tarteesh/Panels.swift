@@ -110,8 +110,8 @@ struct RightPanel: View {
             slider("Curve smoothness", "Longer ripples along the edge are treated as roughness as this goes up.", \.curveSmoothness)
             slider("Shape preservation", "Limits how far any part of the edge may move. Higher keeps closer to the scan.", \.shapePreservation)
             slider("Detail preservation", "Higher keeps small features that stand out from the edge around them.", \.detailPreservation)
-            slider("Stroke straightness", "Steadies long strokes that waver. A lean or a bow is kept.", \.strokeStraightness)
-            slider("Corner rounding", "Up to 40, softens only weak corners that look unintended. Above that, true corners are rounded too.", \.cornerRounding)
+            slider("Stroke straightness", "Draws strokes in one sweep and irons out wobbles, flat spots and elbows. Higher goes further. A lean or a bow is kept.", \.strokeStraightness)
+            slider("Corner rounding", "Rounds the tips of strokes and dots. 25 is the light rounding of a cut nib, 0 leaves them pointed. Joins stay sharp.", \.cornerRounding)
             slider("Corner sensitivity", "Higher keeps gentler turns as sharp corners.", \.cornerSensitivity)
             if let d = model.doc, !d.strokes.isEmpty {
                 Button("Clear Brushwork (\(d.strokes.count))") { model.clearStrokes() }.buttonStyle(SmallButton())
@@ -162,18 +162,18 @@ struct RightPanel: View {
             .disabled(!r.addExtrema).opacity(r.addExtrema ? 1 : 0.45)
             Text(extremaNote).font(.system(size: 11)).foregroundStyle(Color.tDim).fixedSize(horizontal: false, vertical: true)
             SwitchRow(title: "Show extrema nodes", help: "Marks anchors that sit on an extremum in green.", on: model.view.extrema) { model.view.extrema = $0 }
-            SwitchRow(title: "Show in-between nodes", help: "Marks anchors that sit neither on an extremum nor on a corner in orange. Long S-shaped strokes sometimes need one.", on: model.view.between) { model.view.between = $0 }
+            SwitchRow(title: "Show in-between nodes", help: "Marks anchors that sit neither on an extremum nor at a corner or tip in orange. Long S-shaped strokes sometimes need one.", on: model.view.between) { model.view.between = $0 }
         }
         .padding(11).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04))).padding(.horizontal, -5)
     }
     private var extremaNote: String {
         guard let d = model.doc, r.addExtrema else { return "Off. The scan is followed more closely, bumps included, with anchors wherever they fit." }
         if askForSelection && model.selection.isEmpty { return "Select one or more pieces on the artwork first, then choose this again." }
-        let s = "\(grouped(d.report.extrema ?? 0)) nodes on extrema, \(grouped(d.report.corners + d.report.cusps)) on corners, \(grouped(between(d))) in between."
+        let s = "\(grouped(d.report.extrema ?? 0)) nodes on extrema, \(grouped(d.report.corners + d.report.cusps + (d.report.tips ?? 0))) on corners and tips, \(grouped(between(d))) in between."
         guard let only = d.extremaOnly else { return s }
         return "On \(only.count) chosen \(only.count == 1 ? "piece" : "pieces"). " + s
     }
-    private func between(_ d: DocState) -> Int { max(0, d.report.smooth + d.report.symmetric - (d.report.extrema ?? 0)) }
+    private func between(_ d: DocState) -> Int { max(0, d.report.smooth + d.report.symmetric - (d.report.extrema ?? 0) - (d.report.tips ?? 0)) }
 
     private func legend(_ title: String, _ n: Int, _ kind: NodeKind, _ fill: NSColor? = nil) -> some View {
         HStack(spacing: 8) {
