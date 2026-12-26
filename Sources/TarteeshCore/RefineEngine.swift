@@ -187,8 +187,13 @@ public enum RefineEngine {
             if let only = extremaOnly, !only.contains(ids[list[j].element]) { own.addExtrema = false }
             // A dot is one press of the pen: its corners are always meant, even where ink has softened them.
             if dots[list[j].element] { own.cornerSensitivity = min(1, own.cornerSensitivity + 0.15); own.cornerRounding = own.cornerRounding > 0.4 ? own.cornerRounding : 0 }
-            let edge = EdgeRefiner.refine(p, settings: own, pen: scan.penWidth, strokes: near)
-            let fitted = CurveFitter.path(for: edge, sampleCount: p.edge.count, isCounter: p.isCounter, settings: own)
+            let fitted: CurveFitter.Fitted
+            if own.addExtrema {
+                fitted = MasterFitter.path(for: p, settings: own, pen: scan.penWidth, strokes: near)
+            } else {
+                let edge = EdgeRefiner.refine(p, settings: own, pen: scan.penWidth, strokes: near)
+                fitted = CurveFitter.path(for: edge, sampleCount: p.edge.count, isCounter: p.isCounter, settings: own)
+            }
             let (shift, sum, count, bins) = measure(fitted, against: p)
             return Done(path: fitted.path, shift: shift, sum: sum, count: count, bins: bins, area: abs(fitted.path.signedArea) * (p.isCounter ? -1 : 1))
         }

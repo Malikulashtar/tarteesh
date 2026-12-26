@@ -117,7 +117,7 @@ private struct StatusBar: View {
     private var hint: String {
         switch model.tool {
         case .select: return "Click a letter to select it, double-click to zoom in. [ and ] step through the pieces."
-        case .node: return "Drag anchors and handles. Double-click an anchor to switch between smooth and corner. Option-drag breaks a handle free."
+        case .node: return "Drag anchors and handles. Double-click a line to add an anchor, or an anchor to switch smooth and corner. Option-drag breaks a handle free."
         case .addNode: return "Click a path to add an anchor. The curve keeps its shape."
         case .removeNode: return "Click an anchor to remove it. The curve is refitted through the gap."
         case .hand: return "Drag to pan. Hold Space to pan with any tool."
@@ -183,7 +183,7 @@ private struct Shortcuts: View {
     let close: () -> Void
     private let rows: [(String, String)] = Tool.allCases.map { ($0.key, $0.title) } + [
         ("Space + drag", "Pan"), ("⌘ + scroll, pinch", "Zoom"), ("[  ]", "Previous or next piece"), ("L", "Edge inspector"), (",  .", "Brush size"),
-        ("Arrow keys", "Nudge selected anchors (Shift for 10×)"), ("Delete", "Remove anchors or elements"), ("Option + drag handle", "Break a smooth anchor"), ("⌘1 to ⌘5", "Comparison views"),
+        ("Arrow keys", "Nudge selected anchors (Shift for 10×)"), ("A, then double-click a line", "Add an anchor"), ("Delete", "Remove anchors or elements"), ("Option + drag handle", "Break a smooth anchor"), ("⌘1 to ⌘5", "Comparison views"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

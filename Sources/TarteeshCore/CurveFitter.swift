@@ -268,7 +268,7 @@ enum CurveFitter {
     }
 
     /// Replaces each true corner with a small arc that meets both sides smoothly. Cusps and joins are left alone.
-    private static func round(_ f: inout Fitted, radius: Double) {
+    static func round(_ f: inout Fitted, radius: Double) {
         let old = f.path, n = old.nodes.count
         guard radius > 0.15, n > 1 else { return }
         /// Parameter at a given distance along a segment, measured from its start.
@@ -328,6 +328,27 @@ enum CurveFitter {
             }
         }
         f = Fitted(path: BezierPath(nodes: nodes, isCounter: old.isCounter), nodeSample: samples)
+    }
+
+    /// Last look at the finished curves themselves: any extremum still without an anchor is divided in exactly,
+    /// and spare anchors beside one are taken out.
+    static func completeExtrema(_ fitted: inout Fitted, along edge: [Vec2], prominence: Double = BezierPath.extremumProminence, near gap: Double, tolerance: Double = 0.12) {
+        let before = fitted.path.nodes, n = edge.count
+        if fitted.path.insertExtrema(prominence: prominence) > 0 {
+            var map: [Int] = [], k = 0
+            for node in fitted.path.nodes {
+                if k < before.count, node.point == before[k].point { map.append(fitted.nodeSample[k]); k += 1; continue }
+                // A new anchor belongs to the closest edge sample between its neighbours.
+                let from = map.last ?? 0
+                var to = fitted.nodeSample[k % before.count]
+                if to < from || (to == from && before.count == 1) { to += n }
+                var best = from
+                for i in from...to where edge[i % n].distance(to: node.point) < edge[best % n].distance(to: node.point) { best = i }
+                map.append(best % n)
+            }
+            fitted.nodeSample = map
+        }
+        for i in fitted.path.tidyExtrema(near: gap, tolerance: tolerance, prominence: prominence) { fitted.nodeSample.remove(at: i) }
     }
 
     // MARK: Whole path
@@ -441,25 +462,9 @@ enum CurveFitter {
         var fitted = Fitted(path: BezierPath(nodes: nodes, isCounter: isCounter), nodeSample: samples)
         if s.cornerRounding > 0.4 { round(&fitted, radius: min(edge.scale, 60) * 0.42 * (s.cornerRounding - 0.4) / 0.6) }
         if s.addExtrema {
-            // Last look at the finished curves themselves: any extremum still without an anchor is divided in exactly.
-            let before = fitted.path.nodes
-            if fitted.path.insertExtrema() > 0 {
-                var refined = [Vec2](repeating: .zero, count: sampleCount)
-                for run in edge.runs { for (i, q) in run.points.enumerated() { refined[(run.start + i) % sampleCount] = q } }
-                var map: [Int] = [], k = 0
-                for node in fitted.path.nodes {
-                    if k < before.count, node.point == before[k].point { map.append(fitted.nodeSample[k]); k += 1; continue }
-                    // A new anchor belongs to the closest edge sample between its neighbours.
-                    let from = map.last ?? 0
-                    var to = fitted.nodeSample[k % before.count]
-                    if to < from || (to == from && before.count == 1) { to += sampleCount }
-                    var best = from
-                    for i in from...to where refined[i % sampleCount].distance(to: node.point) < refined[best % sampleCount].distance(to: node.point) { best = i }
-                    map.append(best % sampleCount)
-                }
-                fitted.nodeSample = map
-            }
-            for i in fitted.path.tidyExtrema(near: gap) { fitted.nodeSample.remove(at: i) }
+            var refined = [Vec2](repeating: .zero, count: sampleCount)
+            for run in edge.runs { for (i, q) in run.points.enumerated() { refined[(run.start + i) % sampleCount] = q } }
+            completeExtrema(&fitted, along: refined, near: gap)
         }
         return fitted
     }

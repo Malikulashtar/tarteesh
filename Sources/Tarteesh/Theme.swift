@@ -13,7 +13,7 @@ enum Theme {
     static let dim = NSColor(srgbRed: 0.640, green: 0.632, blue: 0.612, alpha: 1)
     static let path = NSColor(srgbRed: 0.180, green: 0.520, blue: 1.000, alpha: 1)
     static let extremum = NSColor(srgbRed: 0.102, green: 0.635, blue: 0.318, alpha: 1)
-    static let added = NSColor(srgbRed: 0.949, green: 0.463, blue: 0.051, alpha: 1)
+    static let between = NSColor(srgbRed: 0.949, green: 0.463, blue: 0.051, alpha: 1)
     static let removed = NSColor(srgbRed: 0.940, green: 0.330, blue: 0.290, alpha: 1)
 }
 

@@ -322,7 +322,7 @@ final class CanvasView: NSView {
         guard !list.isEmpty else { return }
         let wide = clip.insetBy(dx: -200, dy: -200)
         let lines = CGMutablePath(), knobs = CGMutablePath()
-        let open = CGMutablePath(), picked = CGMutablePath(), rings = CGMutablePath(), extrema = CGMutablePath(), added = CGMutablePath()
+        let open = CGMutablePath(), picked = CGMutablePath(), rings = CGMutablePath(), extrema = CGMutablePath(), between = CGMutablePath()
         let r: CGFloat = scale > 0.7 ? 3.4 : 2.4
         for e in list {
             let selected = model.selection.contains(e.id)
@@ -339,8 +339,8 @@ final class CanvasView: NSView {
                 }
                 let on = model.nodes.contains(NodeRef(element: e.id, path: pi, node: ni))
                 var target = on ? picked : open
-                if !on, v.extrema || v.added, p.extremum(at: ni) != nil {
-                    if v.added && n.inserted == true { target = added } else if v.extrema { target = extrema }
+                if !on, n.kind.isSmooth, v.extrema || v.between {
+                    if p.extremum(at: ni) != nil { if v.extrema { target = extrema } } else if v.between { target = between }
                 }
                 switch n.kind {
                 case .symmetric:
@@ -358,7 +358,7 @@ final class CanvasView: NSView {
         c.addPath(knobs); c.setFillColor(Theme.path.cgColor); c.fillPath()
         c.addPath(rings); c.setStrokeColor(Theme.path.withAlphaComponent(0.6).cgColor); c.setLineWidth(0.9); c.strokePath()
         c.addPath(open); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.setStrokeColor(Theme.path.cgColor); c.setLineWidth(1.3); c.drawPath(using: .fillStroke)
-        for (marks, colour) in [(extrema, Theme.extremum), (added, Theme.added)] {
+        for (marks, colour) in [(extrema, Theme.extremum), (between, Theme.between)] {
             c.addPath(marks); c.setFillColor(colour.cgColor); c.setStrokeColor(CGColor(gray: 1, alpha: 1)); c.setLineWidth(1.2); c.drawPath(using: .fillStroke)
         }
         c.addPath(picked); c.setFillColor(Theme.path.cgColor); c.setStrokeColor(CGColor(gray: 1, alpha: 1)); c.setLineWidth(1.2); c.drawPath(using: .fillStroke)
@@ -524,20 +524,12 @@ final class CanvasView: NSView {
                 model.nodes = [r]; model.selection = [r.element]
                 drag = .handle(ref: r, outgoing: out, before: doc, moved: false)
             case nil:
+                // A double-click on the line itself adds an anchor there.
+                if e.clickCount == 2, addAnchor(at: p) { return }
                 if let hit = element(at: p) { if !shift { model.nodes = [] }; model.selection = shift ? model.selection.union([hit.id]) : [hit.id] }
                 drag = .marquee(from: p, to: p, additive: shift)
             }
-        case .addNode:
-            if let h = segmentHit(at: p) {
-                var made: Int?
-                model.edit("Add Anchor") { d in
-                    guard let i = d.art.index(of: h.element) else { return }
-                    made = d.art.elements[i].paths[h.path].insertNode(segment: h.segment, t: max(0.02, min(0.98, h.t)))
-                    d.edited.insert(h.element); d.shifts[h.element] = nil
-                }
-                model.selection = [h.element]
-                if let made { model.nodes = [NodeRef(element: h.element, path: h.path, node: made)] }
-            }
+        case .addNode: addAnchor(at: p)
         case .removeNode:
             if case .node(let r)? = nodeHit(at: p) { model.nodes = [r]; model.selection = [r.element]; model.deleteSelection() }
         case .zoom:
@@ -548,6 +540,21 @@ final class CanvasView: NSView {
             drag = .area(from: image(p), to: image(p))
         case .hand: break
         }
+    }
+
+    /// Adds an anchor where the pointer meets an outline. The curve keeps its shape.
+    @discardableResult
+    private func addAnchor(at p: CGPoint) -> Bool {
+        guard let h = segmentHit(at: p) else { return false }
+        var made: Int?
+        model.edit("Add Anchor") { d in
+            guard let i = d.art.index(of: h.element) else { return }
+            made = d.art.elements[i].paths[h.path].insertNode(segment: h.segment, t: max(0.02, min(0.98, h.t)))
+            d.edited.insert(h.element); d.shifts[h.element] = nil
+        }
+        model.selection = [h.element]
+        if let made { model.nodes = [NodeRef(element: h.element, path: h.path, node: made)] }
+        return true
     }
 
     private func stamp(_ p: CGPoint) -> DetailStroke { DetailStroke(center: image(p), radius: model.brushRadius, strength: model.tool == .protect ? -1 : 1) }

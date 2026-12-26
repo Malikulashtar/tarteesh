@@ -175,7 +175,15 @@ private struct BatchView: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { take($0) { batch.add($0) } }
-        .sheet(item: $batch.report) { r in ReportView(report: r) { batch.report = nil } }
+        .sheet(item: $batch.report) { r in ReportView(report: r, close: { batch.report = nil }, clear: {
+            batch.report = nil
+            // A question can only appear once the report has gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated { batch.askToClear() } }
+        }) }
+        .alert("Clear this batch?", isPresented: $batch.asksToClear) {
+            Button("Clear Batch", role: .destructive) { batch.clear() }
+            Button("Keep It", role: .cancel) {}
+        } message: { Text(batch.clearWarning) }
     }
 
     @ViewBuilder private var gallery: some View {
@@ -211,6 +219,7 @@ private struct BatchBar: View {
         VStack(spacing: 11) {
             HStack(spacing: 8) {
                 Button("Add Files…") { batch.chooseFiles(in: app.window) }.buttonStyle(SmallButton(prominent: n == 0))
+                if n > 0 { Button("Clear Batch") { batch.askToClear() }.buttonStyle(SmallButton()).help("Take every file off the list and start a new batch. Files on your Mac stay where they are.") }
                 if !batch.selection.isEmpty { Button(batch.selection.count == n && n > 1 ? "Remove All" : "Remove Selected (\(batch.selection.count))") { batch.remove(batch.selection) }.buttonStyle(SmallButton()) }
                 Spacer()
                 if busy {
@@ -341,7 +350,7 @@ private struct BatchPanel: View {
                     slider("Shape preservation", "Limits how far any part of the edge may move.", \.shapePreservation)
                     slider("Anchor point optimization", "Fewer anchors as this goes up, while the curve still follows the edge.", \.anchorReduction)
                     slider("Detail preservation", "Keeps small features that stand out from the edge around them.", \.detailPreservation)
-                    SwitchRow(title: "Add extremum nodes", help: RightPanel.extremaHelp, on: s.addExtrema) { v in batch.change { $0.addExtrema = v } }
+                    SwitchRow(title: "Nodes on extrema", help: RightPanel.extremaHelp, on: s.addExtrema) { v in batch.change { $0.addExtrema = v } }
                     if batch.editsSelection, batch.picked.contains(where: { $0.own != nil }) { Button("Use the Settings for All Files") { batch.clearOwn() }.buttonStyle(SmallButton()) }
                 }
             }
@@ -360,7 +369,7 @@ private struct BatchPanel: View {
 
 private struct ReportView: View {
     let report: BatchModel.Report
-    let close: () -> Void
+    let close: () -> Void, clear: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(report.done == 0 ? "Nothing was exported" : "\(report.done) SVG \(report.done == 1 ? "file" : "files") exported").font(.system(size: 15, weight: .semibold))
@@ -372,7 +381,7 @@ private struct ReportView: View {
                     list("Not exported, because they are not finished:", report.unfinished)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: report.failed.isEmpty && report.renamed.isEmpty && report.unfinished.isEmpty ? 0 : 240)
-            HStack { Spacer(); Button("Done", action: close).buttonStyle(SmallButton(prominent: true)).keyboardShortcut(.defaultAction) }
+            HStack { Spacer(); Button("Clear Batch", action: clear).buttonStyle(SmallButton()); Button("Done", action: close).buttonStyle(SmallButton(prominent: true)).keyboardShortcut(.defaultAction) }
         }
         .foregroundStyle(Color.tText).padding(22).frame(width: 520).background(Color.tPanel).preferredColorScheme(.dark)
     }

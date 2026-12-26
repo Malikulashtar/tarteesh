@@ -22,24 +22,31 @@ Needs macOS 14 or later.
 
 ## Batch processing
 
-Choose **Batch processing** on the home screen. Add PNG files or a folder, press **Process All**, look through the results, then export one SVG per file into a folder or a single ZIP. Names stay the same (`Calligraphy_01.png` becomes `Calligraphy_01.svg`) and nothing already in the folder is replaced. Click a file and switch the settings to **Selected** to give it settings of its own.
+Choose **Batch processing** on the home screen. Add PNG files or a folder, press **Process All**, look through the results, then export one SVG per file into a folder or a single ZIP. Names stay the same (`Calligraphy_01.png` becomes `Calligraphy_01.svg`) and nothing already in the folder is replaced. Click a file and switch the settings to **Selected** to give it settings of its own. **Clear Batch** empties the list so you can start on the next one. It asks first if anything has not been exported.
 
-## Extremum nodes
+## Nodes on extrema
 
-**Add extremum nodes** (in Anchors and handles, and in the batch settings) puts an anchor at the leftmost, rightmost, highest and lowest point of every curve, counters included, with exactly level or upright handles. It is on by default and works with every preset.
+**Nodes on extrema** (in Anchors and handles, and in the batch settings) redraws each letter the way it would be drawn by hand in a drawing program. It is on by default and works with every preset.
 
+- Anchors go on the corners, and on the leftmost, rightmost, highest and lowest point of every curve, counters included, with exactly level or upright handles. One curve runs from each to the next.
+- Bumps, nicks and ragged spots are smoothed over, and worn stroke ends are carried on to a clean corner. Wavering stems are steadied. Teeth, notches and joins are kept.
+- A long S-shaped stroke sometimes needs one more anchor to keep its shape. **Show in-between nodes** marks these in orange, **Show extrema nodes** marks the others in green. **Precision** uses the fewest, **Subtle** stays closest to the scan.
 - **All contours** or **Selected paths** chooses where it applies. In a batch it applies to whole files.
-- **Show extrema nodes** marks anchors at an extremum in green. **Highlight new nodes** marks the ones that were added in orange.
-- Corners, cusps and stroke ends never count as extrema and are not moved.
-- A curve must turn back by at least 0.3 px on both sides to count, so tiny ripples in a straight stem do not collect nodes.
+- Switched off, the scan is followed more closely, bumps included.
+
+To keep a spot exactly as written, paint over it with the Protect brush (P).
+
+## Editing anchors
+
+Press **A** for the curve tool. Double-click a line to add an anchor there, or double-click an anchor to switch it between smooth and corner. Delete removes it.
 
 ## How it works
 
 1. **Ink field** separates ink from paper, evens out lighting, and keeps the scan's grey levels.
 2. **Contours** follows the ink edge between pixels, and sorts outer edges, counters, dots and specks.
 3. **Edge analysis** measures stroke width, gaps, roughness and turning along every edge. A corner counts only if it holds up at several scales.
-4. **Refinement** finds the fairest curve that stays within a fixed distance of the scanned edge. Corners are pinned. Hairlines and near-touching strokes get tighter limits.
-5. **Curve fitting** fixes an anchor at every extremum, chooses the fewest other anchors that follow the refined edge, then balances the handles. Any extremum still without an anchor is found from the curve's derivative and divided in with De Casteljau, and spare anchors beside it are removed.
+4. **Structure** settles what the letter is made of: true corners, flaws to draw over, and the extrema of every curve.
+5. **Curves** are fitted all together, one between each pair of anchors, so the whole edge decides and no single bump does. A stretch that one curve cannot follow gets a corner if the pen turned there, or an in-between anchor as a last resort. Every anchor that is not needed is taken out again.
 6. **Export** writes those curves to SVG, PDF or PNG.
 
 ## Folders

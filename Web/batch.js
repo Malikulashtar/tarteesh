@@ -34,6 +34,11 @@ async function dropBatch(t){const roots=[...t.items].map(i=>i.webkitGetAsEntry?.
   for(const e of roots)try{await walk(e)}catch{}addFiles(out)}
 function removeItems(set){for(const i of B.items)if(set.has(i.id)){i.card.remove();for(const w of B.crew)if(w.item===i)w.item=null}B.items=B.items.filter(i=>!set.has(i.id));B.queue=B.queue.filter(i=>!set.has(i.id));B.sel.clear();bui();pump()}
 
+/** Empties the list for a new batch. The settings stay, and so do the files on disk. */
+function clearBatch(){const wipe=()=>{cancelBatch();for(const i of B.items)i.card.remove();Object.assign(B,{items:[],scope:"all",filter:"all",last:null,times:[],saved:0});B.sel.clear();note="";$("grid").scrollTop=0;bui()};
+  const lost=B.items.filter(i=>i.st==="completed"&&!i.saved).length;if(!lost&&B.state==="idle")return wipe();
+  ask("Clear this batch?",(lost?`${lost} finished ${lost===1?"file has":"files have"} not been exported yet and will be lost. `:"Files are still being processed. ")+"Your original pictures and the SVGs already exported are not touched.","Clear batch","Keep it",wipe)}
+
 // ───────── The queue. Several engines work side by side; each file goes through the full refinement.
 const crewSize=()=>{const c=navigator.hardwareConcurrency||4,big=Math.max(0,...B.queue.map(i=>i.w*i.h));return!threads?1:Math.max(1,Math.min(6,Math.ceil(c/2),Math.floor(1.3e8/Math.max(1,big))))};
 function hire(){const w={item:null,seq:0,t:0};w.eng=engine(m=>{if(m.ready)return;const i=w.item;if(m.id!=null&&m.id!==w.seq)return;w.item=null;
@@ -44,7 +49,7 @@ function pump(){if(B.state!=="running")return bui();
     w.item=i;w.t=performance.now();i.st="processing";i.err="";i.run=keyOf(setOf(i));w.eng.send({id:++w.seq,file:i.file,scan:SCAN,args:Float64Array.from(argsOf(setOf(i))),nb:0,nk:0});tell(i)}
   if(!B.queue.length&&!B.crew.some(w=>w.item)){B.state="idle";for(const w of B.crew.splice(1))w.eng.kill()}
   bui()}
-function finish(i,o,ms){Object.assign(i,{st:"completed",out:o,used:i.run,doc:null,hand:false,err:"",els:null});B.times.push(ms/Math.max(1,i.w*i.h));B.saved=0;drawResult(i);tell(i)}
+function finish(i,o,ms){Object.assign(i,{st:"completed",out:o,used:i.run,doc:null,hand:false,err:"",els:null,saved:false});B.times.push(ms/Math.max(1,i.w*i.h));B.saved=0;drawResult(i);tell(i)}
 function fail(i,why){i.st="failed";i.err=why;i.out=null;tell(i)}
 function runItems(list){if(!list.length)return;for(const i of list){if(i.st==="processing"||B.queue.includes(i))continue;i.st="waiting";i.err="";tell(i);B.queue.push(i)}B.state="running";pump()}
 function cancelBatch(){for(const w of B.crew){if(w.item){w.item.st=w.item.out?"completed":"waiting";tell(w.item)}w.eng.kill()}B.crew=[];for(const i of B.queue)if(i.out){i.st="completed";tell(i)}B.queue=[];B.state="idle";bui()}
@@ -77,14 +82,14 @@ const picked=()=>B.items.filter(i=>B.sel.has(i.id)),scopeSet=()=>B.scope==="sel"
 function setBatch(f){if(B.scope==="sel"&&B.sel.size)for(const i of picked()){i.own=f({...setOf(i)})}else B.set=f({...B.set});for(const i of B.items)tell(i);bui()}
 for(const[n,k,t]of[["Corner rounding","round","Up to 40, softens only weak corners that look unintended. Above that, true corners are rounded too."],["Curve smoothness","smooth","Longer ripples along the edge count as roughness as this goes up."],["Stroke straightness","straight","Steadies long strokes that waver. A lean or a bow is kept."],["Shape preservation","shape","Limits how far any part of the edge may move."],["Anchor point optimization","anchors","Fewer anchors as this goes up, while the curve still follows the edge."],["Detail preservation","detail","Keeps small features that stand out from the edge around them."]])
   slider($("bsl"),n,t,()=>scopeSet()[k],v=>setBatch(s=>({...s,[k]:v})),{begin(){}});
-sw("bsl","Add extremum nodes",()=>scopeSet().ext,v=>setBatch(s=>({...s,ext:v})));
+sw("bsl","Nodes on extrema",()=>scopeSet().ext,v=>setBatch(s=>({...s,ext:v})));
 const clearOwn=mk("button",{textContent:"Use the settings for all files",hidden:true,onclick:()=>{for(const i of picked()){i.own=null;tell(i)}B.scope="all";bui()}});$("bsl").append(clearOwn);
 let note="";function say(t){note=t;bui();clearTimeout(say.t);say.t=setTimeout(()=>{note="";bui()},7000)}
 function bui(){if(document.body.dataset.mode!=="batch")return;const n=B.items.length,c={waiting:0,processing:0,completed:0,failed:0};for(const i of B.items)c[i.st]++;const left0=B.items.filter(i=>i.st==="waiting"||changed(i)).length,go=left0?todo().length:0,busy=B.state!=="idle",done=c.completed+c.failed,pc=n?Math.floor(done/n*100):0;
   $("empty").hidden=!!n;$("bGo").hidden=busy;$("bGo").disabled=!go;const ch=B.items.filter(changed).length;$("bGo").textContent=!n||go===n?"Process all":go?ch===left0?`Process ${go} changed`:`Process remaining ${go}`:c.completed?"All processed":"Process all";
   $("bPause").hidden=$("bStop").hidden=!busy;$("bPause").textContent=B.state==="paused"?"Resume":"Pause";$("bRetry").hidden=!c.failed||busy;$("bRetry").textContent=`Retry failed (${c.failed})`;
   $("bOut").disabled=$("bZip").disabled=!c.completed;$("bOut").classList.toggle("gold",!busy&&c.completed>0&&!go);$("bGo").classList.toggle("gold",go>0);
-  $("bDel").hidden=!B.sel.size;$("bDel").textContent=B.sel.size===n&&n>1?"Remove all":`Remove selected (${B.sel.size})`;
+  $("bClear").hidden=!n;$("bDel").hidden=!B.sel.size;$("bDel").textContent=B.sel.size===n&&n>1?"Remove all":`Remove selected (${B.sel.size})`;
   $("bsay").textContent=note;$("bm").firstElementChild.style.width=pc+"%";$("bm").setAttribute("aria-valuenow",pc);
   const left=B.queue.concat(B.crew.map(w=>w.item).filter(Boolean)),rate=B.times.slice(-12),eta=rate.length>1&&B.state==="running"?left.reduce((s,i)=>s+i.w*i.h,0)*rate.reduce((a,b)=>a+b,0)/rate.length/Math.max(1,B.crew.length)/1000:0;
   $("bpc").replaceChildren(...(!n?["No files yet"]:[mk("b",{textContent:pc+" %"}),` ${c.completed} of ${n} completed`+(c.failed?`, ${c.failed} failed`:"")+(B.state==="paused"?c.processing?`, finishing ${c.processing}, then paused`:", paused":eta>3?`, about ${eta<90?Math.ceil(eta)+" seconds":Math.ceil(eta/60)+" minutes"} left`:"")]));
@@ -105,7 +110,7 @@ async function inspect(i){if(i.st==="processing")return say("This file is being 
 /** Keeps whatever was changed while inspecting. */
 async function leave(stay){const i=src?.item;if(!i)return;while(running||again)await new Promise(r=>setTimeout(r,40));
   if(doc.els.length&&(undoS.length||!i.out)){const d=snap();i.doc=d;i.w=src.w;i.h=src.h;i.st="completed";i.err="";i.hand=Object.keys(d.edited).length>0||d.hidden.length>0||d.strokes.length>0||d.keep.length>0||JSON.stringify(d.scan)!==JSON.stringify(SCAN)||Object.keys(d.fills).length>0||d.fill!=="#000000"||!!d.bg||!!d.set.thick||!!d.extOnly;
-    const k=keyOf(d.set);i.own=k===keyOf(B.set)?null:{...d.set};i.used=k;B.saved=0;drawResult(i)}
+    const k=keyOf(d.set);i.own=k===keyOf(B.set)?null:{...d.set};i.used=k;i.saved=false;B.saved=0;drawResult(i)}
   tell(i);src=null;doc=null;undoS.length=redoS.length=0;if(!stay){document.body.dataset.mode="batch";bui()}pump()}
 const hopI=n=>{const v=shown().includes(src.item)?shown():B.items,k=v.indexOf(src.item);for(let s=1;s<=v.length;s++){const t=v[(k+n*s+v.length*s)%v.length];if(t.st!=="processing"&&t.st!=="failed")return t===src.item?0:inspect(t)}};
 $("toBatch").onclick=()=>go("batch");$("prevI").onclick=()=>hopI(-1);$("nextI").onclick=()=>hopI(1);
@@ -118,17 +123,17 @@ const forExport=()=>{const sel=picked().filter(i=>i.st==="completed");return sel
 function report(done,where,fails,moved){const rest=B.items.filter(i=>i.st!=="completed"),b=$("rb");$("rh").textContent=done?`${done} SVG ${done===1?"file":"files"} exported`:"Nothing was exported";b.replaceChildren(mk("p",{textContent:where}));
   const ul=(t,l)=>l.length&&b.append(mk("p",{textContent:t}),mk("ul",{},...l.map(x=>mk("li",{textContent:x}))));
   ul(`${fails.length} failed to export:`,fails);ul("Renamed, because a file with that name was already there:",moved);ul("Not exported, because they are not finished:",rest.map(i=>i.name+(i.st==="failed"?": "+i.err:"")));$("report").showModal();if(done)B.saved=1}
-$("rx").onclick=()=>$("report").close();
+$("rx").onclick=()=>$("report").close();$("rclear").onclick=()=>{$("report").close();clearBatch()};$("bClear").onclick=clearBatch;
 $("bOut").onclick=async()=>{const list=forExport();if(!list.length)return;if(!self.showDirectoryPicker)return zipOut("This browser cannot save into a folder, so the files are in one ZIP. In Chrome you can choose a folder.");
   let dir;try{dir=await showDirectoryPicker({mode:"readwrite"})}catch(e){if(e.name==="AbortError")return;return zipOut("This window cannot save into a folder, so the files are in one ZIP.")}
   const nm=names(list),fails=[],moved=[];let n=0;$("bOut").disabled=true;
   for(const i of list){try{let name=nm.get(i);const base=name.slice(0,-4);for(let k=2;;k++){try{await dir.getFileHandle(name)}catch(e){if(e.name==="NotFoundError")break;if(e.name!=="TypeMismatchError")throw e}name=`${base} (${k}).svg`}
-      const h=await dir.getFileHandle(name,{create:true}),w=await h.createWritable();await w.write(svgOf(i));await w.close();n++;if(name!==nm.get(i))moved.push(`${nm.get(i)} saved as ${name}`)}catch(e){fails.push(`${i.name}: ${e.message}`)}
+      const h=await dir.getFileHandle(name,{create:true}),w=await h.createWritable();await w.write(svgOf(i));await w.close();n++;i.saved=true;if(name!==nm.get(i))moved.push(`${nm.get(i)} saved as ${name}`)}catch(e){fails.push(`${i.name}: ${e.message}`)}
     note=`Exporting ${n} of ${list.length}…`;if(n%5===0){bui();await new Promise(r=>setTimeout(r))}}
   note="";bui();report(n,`Saved in “${dir.name}”. Your PNG files were not touched.`,fails,moved)};
 $("bZip").onclick=()=>zipOut("");
 async function zipOut(why){const list=forExport();if(!list.length)return;note="Packing the ZIP…";bui();const nm=names(list),fails=[],files=[];for(const i of list){try{files.push([nm.get(i),new TextEncoder().encode(svgOf(i))])}catch(e){fails.push(`${i.name}: ${e.message}`)}await new Promise(r=>setTimeout(r))}
-  const blob=await zip(files);note="";bui();const saved=await saveBlob(blob,"Tarteesh_SVG_files.zip","application/zip");if(saved==null)return;report(saved===""?0:files.length,saved===""?BLOCKED:`${why?why+" ":""}Saved as ${saved}. Your PNG files were not touched.`,fails,[])}
+  const blob=await zip(files);note="";bui();const saved=await saveBlob(blob,"Tarteesh_SVG_files.zip","application/zip");if(saved==null)return;if(saved!=="")for(const i of list)if(!fails.some(f=>f.startsWith(i.name+":")))i.saved=true;report(saved===""?0:files.length,saved===""?BLOCKED:`${why?why+" ":""}Saved as ${saved}. Your PNG files were not touched.`,fails,[])}
 const CRC=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?n>>>1^0xedb88320:n>>>1;return n>>>0});
 async function zip(files){const parts=[],dir=[];let at=0;const now=new Date,time=now.getHours()<<11|now.getMinutes()<<5|now.getSeconds()>>1,date=now.getFullYear()-1980<<9|now.getMonth()+1<<5|now.getDate();
   for(const[name,data]of files){let c=~0;for(let i=0;i<data.length;i++)c=CRC[(c^data[i])&255]^c>>>8;c=~c>>>0;let body=data,how=0;try{body=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());how=8}catch{}

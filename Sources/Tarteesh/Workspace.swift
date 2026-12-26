@@ -78,11 +78,11 @@ struct ViewOptions: Codable, Hashable {
     var overlayOpacity = 0.55
     // Stored as "switched off", and optional, so projects saved before these existed still open.
     private var extremaOff: Bool?
-    private var addedOff: Bool?
+    private var betweenOff: Bool?
     /// Marks the anchors that sit on an extremum.
     var extrema: Bool { get { extremaOff != true } set { extremaOff = newValue ? nil : true } }
-    /// Gives the extremum nodes that were added a colour of their own.
-    var added: Bool { get { addedOff != true } set { addedOff = newValue ? nil : true } }
+    /// Marks the anchors that sit neither on an extremum nor on a corner.
+    var between: Bool { get { betweenOff != true } set { betweenOff = newValue ? nil : true } }
 }
 
 /// Everything that undo, redo and project files keep.
@@ -108,15 +108,15 @@ struct DocState: Codable, Equatable {
     var export = ExportSettings()
 
     mutating func countAnchors() {
-        var kinds: [NodeKind: Int] = [:], extrema = 0, added = 0
+        var kinds: [NodeKind: Int] = [:], extrema = 0
         for e in art.elements { for p in e.paths { for i in p.nodes.indices {
             kinds[p.nodes[i].kind, default: 0] += 1
-            if p.extremum(at: i) != nil { extrema += 1; if p.nodes[i].inserted == true { added += 1 } }
+            if p.extremum(at: i) != nil { extrema += 1 }
         } } }
         report.anchors = art.nodeCount
         report.symmetric = kinds[.symmetric] ?? 0; report.smooth = kinds[.smooth] ?? 0
         report.corners = kinds[.corner] ?? 0; report.cusps = kinds[.cusp] ?? 0
-        report.extrema = extrema; report.extremaAdded = added
+        report.extrema = extrema
     }
 }
 
@@ -356,7 +356,7 @@ final class Workspace: ObservableObject {
         for item in r.elements where !d.hidden.contains(item.element.id) {
             if var k = kept[item.element.id] {
                 // Hand-edited pieces are not refined again, so their extrema are divided in directly.
-                if d.refine.addExtrema, d.extremaOnly?.contains(k.id) ?? true { for i in k.paths.indices { k.paths[i].insertExtrema() } }
+                if d.refine.addExtrema, d.extremaOnly?.contains(k.id) ?? true { for i in k.paths.indices { k.paths[i].insertExtrema(prominence: max(0.4, 0.013 * d.report.penWidth)) } }
                 elements.append(k); continue
             }
             var e = item.element

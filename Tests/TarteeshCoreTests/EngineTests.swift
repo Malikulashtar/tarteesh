@@ -73,7 +73,7 @@ final class EngineTests: XCTestCase {
             let got = deviation(r.elements.flatMap { $0.element.paths.flatMap { $0.flattened(tolerance: 0.2) } }, from: truth)
             print("rough \(rough) bilevel \(bilevel): scan \(raw), refined \(got), anchors \(r.report.anchors), shift \(r.report.maxShift)")
             if rough > 0 { XCTAssertLessThan(got.mean, raw.mean * 0.85) } else { XCTAssertLessThan(got.mean, 0.22) }
-            XCTAssertLessThan(got.max, 4.5)
+            XCTAssertLessThan(got.max, rough > 1.5 ? 5.2 : 3)
             XCTAssertLessThan(abs(r.report.areaChange), 0.004)
         }
     }
@@ -183,7 +183,10 @@ final class EngineTests: XCTestCase {
         func middle(_ poly: [Vec2], _ straight: Double) throws -> (wobble: Double, bow: Double) {
             s.strokeStraightness = straight
             let (_, r) = try run(scan([poly], 180, 340, rough: 0, bilevel: false), s)
-            let p = r.elements[0].element.paths[0].flattened(tolerance: 0.02).filter { $0.y > 60 && $0.y < 280 && $0.x < 90 }.sorted { $0.y < $1.y }
+            let outline = r.elements[0].element.paths[0]
+            var dense: [Vec2] = []
+            for i in outline.nodes.indices { let c = outline.segment(i); for k in 0...400 { dense.append(c.point(Double(k) / 400)) } }
+            let p = dense.filter { $0.y > 60 && $0.y < 280 && $0.x < 90 }.sorted { $0.y < $1.y }
             func x(_ y: Double) -> Double { p.min { abs($0.y - y) < abs($1.y - y) }!.x }
             // Deviation from the parabola through three points
             var worst = 0.0
@@ -287,6 +290,35 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(p.tidyExtrema(near: 2), [])
     }
 
+    func testBumpsAndNicksAreDrawnOverButTeethStay() throws {
+        // A straight bar with a blob of ink on its top edge and a nick in its lower edge.
+        var bar: [Vec2] = []
+        for i in 0...260 { bar.append(Vec2(40 + Double(i), 60 + 0.02 * Double(i))) }
+        for i in (0...260).reversed() { bar.append(Vec2(40 + Double(i), 96 + 0.02 * Double(i))) }
+        func disc(_ c: Vec2, _ r: Double) -> [Vec2] { (0..<60).map { let a = Double($0) * .pi / 30; return Vec2(c.x + r * cos(a), c.y + r * sin(a)) } }
+        func ink(_ on: [[Vec2]], _ off: [[Vec2]]) -> SourceImage {
+            let a = Rasterizer.coverage(of: on, width: 340, height: 160), b = off.isEmpty ? [Float](repeating: 0, count: 340 * 160) : Rasterizer.coverage(of: off, width: 340, height: 160)
+            var px = [UInt8](repeating: 255, count: 340 * 160 * 4)
+            for i in 0..<(340 * 160) { let v = UInt8(max(0, min(255, 255 * (1 - Double(a[i]) * (1 - Double(b[i])))))); px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v }
+            return SourceImage(width: 340, height: 160, rgba: px)
+        }
+        let union = bar + []
+        let (_, clean) = try run(ink([union], []))
+        var bumped: [Vec2] = []
+        for q in bar { bumped.append(q); if abs(q.x - 150) < 0.5, q.y < 80 { for k in 0...20 { let a = Double.pi + Double(k) * .pi / 20; bumped.append(Vec2(156 + 6 * cos(a), q.y + 6 * sin(a))) } } }
+        let (_, r) = try run(ink([bumped], [disc(Vec2(220, 100.5), 6)]))
+        for (e, t) in zip(r.elements, clean.elements) {
+            let truth = [t.element.paths[0].flattened(tolerance: 0.05)]
+            XCTAssertLessThan(deviation(e.element.paths[0].flattened(tolerance: 0.2), from: truth).max, 1.6)
+        }
+        XCTAssertEqual(r.report.anchors, clean.report.anchors)
+        // A tooth as tall as half the stroke is part of the letter.
+        var tooth: [Vec2] = []
+        for q in bar { tooth.append(q); if abs(q.x - 150) < 0.5, q.y < 80 { tooth.append(Vec2(158, 38)); tooth.append(Vec2(166, q.y + 0.3)) } }
+        let (_, k) = try run(ink([tooth], []))
+        XCTAssertLessThan(k.elements[0].element.bounds.minY, 43)
+    }
+
     func testCornersAndTerminalsAreNotExtrema() {
         // A diamond: its four tips are the extremes of the box, but they are corners.
         func corner(_ x: Double, _ y: Double) -> Node { Node(point: Vec2(x, y), handleIn: Vec2(x, y), handleOut: Vec2(x, y), kind: .corner) }
@@ -304,10 +336,11 @@ final class EngineTests: XCTestCase {
             XCTAssertGreaterThan(a.report.extrema ?? 0, 4)
             // Whatever is announced as an extremum node really is one.
             for e in a.elements { for p in e.element.paths { for i in p.nodes.indices where p.nodes[i].inserted == true { XCTAssertNotNil(p.extremum(at: i)) } } }
-            // Corners stay what and where they were.
-            func corners(_ r: RefineResult) -> [Vec2] { r.elements.flatMap { $0.element.paths.flatMap { $0.nodes.filter { !$0.kind.isSmooth }.map { $0.point } } } }
-            XCTAssertEqual(corners(a), corners(b))
-            XCTAssertLessThan(a.report.maxShift, b.report.maxShift + 0.6)
+            // The same shape with fewer nodes, and nearly all of them on corners and extrema.
+            XCTAssertLessThanOrEqual(a.report.anchors, b.report.anchors + 4)
+            XCTAssertLessThan(a.report.maxShift, a.report.penWidth * 0.13)
+            let between = a.report.anchors - a.report.corners - a.report.cusps - (a.report.extrema ?? 0)
+            XCTAssertLessThanOrEqual(Double(between), 0.2 * Double(a.report.anchors))
             XCTAssertTrue(b.elements.allSatisfy { $0.element.paths.allSatisfy { $0.nodes.allSatisfy { $0.inserted == nil } } })
         }
     }

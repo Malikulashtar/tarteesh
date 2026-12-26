@@ -124,9 +124,9 @@ public enum Preset: String, Codable, CaseIterable, Identifiable, Sendable {
     public var title: String { rawValue.capitalized }
     public var summary: String {
         switch self {
-        case .subtle: return "Clears pixel steps and tiny ripples. Keeps nearly every detail."
-        case .professional: return "Rebuilds rough edges as clean, natural curves."
-        case .precision: return "Deeper refinement with few anchors. Protect details by hand."
+        case .subtle: return "Stays closest to the scan. Clears pixel steps and small ripples, with a few more nodes."
+        case .professional: return "Redraws letters in clean single sweeps, with nodes on corners and extrema. Bumps go and worn ends are completed."
+        case .precision: return "The fewest nodes and the smoothest curves. Small irregularities are reshaped, so protect details by hand."
         }
     }
     public var settings: RefineSettings {

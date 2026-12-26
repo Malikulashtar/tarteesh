@@ -51,7 +51,7 @@ let main=null;const send=(m,x)=>main.send(m,x);
 
 // ───────── State
 const PRE={subtle:{smooth:.25,anchors:.25,shape:.85,corners:.6,handles:.35,detail:.8,round:.1,straight:.1},professional:{smooth:.55,anchors:.55,shape:.65,corners:.5,handles:.6,detail:.55,round:.25,straight:.3},precision:{smooth:.8,anchors:.75,shape:.45,corners:.45,handles:.8,detail:.35,round:.35,straight:.5}};
-const NOTE={subtle:"Clears pixel steps and tiny ripples. Keeps nearly every detail.",professional:"Rebuilds rough edges as clean, natural curves.",precision:"Deeper refinement with few anchors. Protect details by hand.",custom:"Custom settings."};
+const NOTE={subtle:"Stays closest to the scan. Clears pixel steps and small ripples, with a few more nodes.",professional:"Redraws letters in clean single sweeps, with nodes on corners and extrema. Bumps go and worn ends are completed.",precision:"The fewest nodes and the smoothest curves. Small irregularities are reshaped, so protect details by hand.",custom:"Custom settings."};
 let src=null,doc=null,view={mode:"split",anchors:true,handles:true,outlines:true,points:false,grid:false,shift:false,specks:false,loupe:false,ext:true,fresh:true};
 let tool="select",sel=new Set,nodes=new Set,brush=30,edges=null,specks=null,scanKey="",ready=false,running=false,again=false,job=0,fmt="svg";
 const undoS=[],redoS=[],cache=new Map;
@@ -123,7 +123,7 @@ const ops={
 /** The furthest a curve strays from a chain of curves with the same ends. */
 function drift(c,chain){const L=Array.from({length:97},(_,j)=>pt(c,j/96));let worst=0,at=0;for(const o of chain)for(let k=0;k<=16;k++){const q=pt(o,k/16);let best=1/0,spot=at;for(let j=at;j<96;j++){const a=L[j],dx=L[j+1][0]-a[0],dy=L[j+1][1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l)):0,r=Math.hypot(a[0]+t*dx-q[0],a[1]+t*dy-q[1]);if(r<best){best=r;spot=j}}worst=Math.max(worst,best);at=Math.max(0,spot-1)}return worst}
 // Extremum nodes. Roots of the curve's derivative, divided in with De Casteljau, so the outline does not move.
-const PROM=.3;
+let PROM=.3;
 function roots(s,a){const d0=s[2+a]-s[a],d1=s[4+a]-s[2+a],d2=s[6+a]-s[4+a],A=d0-2*d1+d2,B=2*(d1-d0),z=Math.max(Math.abs(d0),Math.abs(d1),Math.abs(d2));if(z<1e-12)return[];let r=[];
   if(Math.abs(A)<1e-9*z){if(Math.abs(B)>1e-12*z)r=[-d0/B]}else{const D=B*B-4*A*d0;if(D<=1e-14*z*z)return[];const q=-.5*(B+(B<0?-1:1)*Math.sqrt(D));r=[q/A];if(Math.abs(q)>1e-15*z)r.push(d0/q)}return r.filter(t=>t>1e-6&&t<1-1e-6).sort((x,y)=>x-y)}
 /** Whether the outline turns back by a visible amount on both sides before it reverses or meets a corner. */
@@ -138,7 +138,7 @@ function isExt(p,i){const n=p.n.length,q=p.n[i];if(q[6]>1||n<2||near(q[2],q[3],q
   for(const a of[0,1])if(Math.abs(q[2+a]-q[a])<e&&Math.abs(q[4+a]-q[a])<e){const x=pt(segm(p,(i+n-1)%n),.8)[a]-q[a],y=pt(segm(p,i),.2)[a]-q[a];if(x*y>0)return true}return false}
 const wantsExt=id=>doc.set.ext&&(!doc.extOnly||doc.extOnly.includes(id));
 /** Hand-edited pieces are not refined again, so their extrema are divided in directly. */
-function withExtrema(e){if(!wantsExt(e.id))return e;const c=cloneEl(e);return c.paths.reduce((s,p)=>s+addExtrema(p),0)?(c.b=bounds(c),c):e}
+function withExtrema(e){if(!wantsExt(e.id))return e;PROM=Math.max(.4,.013*(doc.rep?.[4]||30));const c=cloneEl(e);return c.paths.reduce((s,p)=>s+addExtrema(p),0)?(c.b=bounds(c),c):e}
 const el=id=>doc.els.find(e=>e.id===id);
 /** Replaces an element with an edited copy. */
 function edit(id,f){const i=doc.els.findIndex(e=>e.id===id);if(i<0)return;const c=cloneEl(doc.els[i]);const r=f(c);c.b=bounds(c);c.hand=1;doc.els[i]=c;doc.edited[id]=1;cache.delete(id);return r}
@@ -180,7 +180,7 @@ function anchorLayer(x0,x1,force){const on=doc.els.filter(e=>visible(e.b,x0,x1))
   const crowd=on.reduce((s,e)=>s+e.paths.reduce((t,p)=>t+p.n.length,0),0)>9000||far(),ed=["node","add","remove"].includes(tool);
   const list=on.filter(e=>sel.has(e.id)||(!crowd&&(view.anchors||ed)));if(!list.length)return;const r=k>.7?3.4:2.4,marks=[[],[],[],[]],rings=[];
   g.strokeStyle="#2e85ffbf";g.fillStyle="#2e85ff";g.lineWidth=.9;g.beginPath();const kn=[];
-  for(const e of list){const h=showsHandles(e);e.paths.forEach((p,pi)=>p.n.forEach((q,ni)=>{const x=q[0]*k+ox,y=q[1]*k+oy;if(x<x0-200||x>x1+200||y<-200||y>H+200)return;if(h)for(const a of[2,4])if(!near(q[a],q[a+1],q[0],q[1])){const u=q[a]*k+ox,v=q[a+1]*k+oy;g.moveTo(x,y);g.lineTo(u,v);kn.push(u,v)}const X=(view.ext||view.fresh)&&isExt(p,ni);marks[nodes.has(e.id+":"+pi+":"+ni)?1:X&&view.fresh&&q[8]?3:X&&view.ext?2:0].push(q[6],x,y);if(q[6]===0)rings.push(x,y)}))}
+  for(const e of list){const h=showsHandles(e);e.paths.forEach((p,pi)=>p.n.forEach((q,ni)=>{const x=q[0]*k+ox,y=q[1]*k+oy;if(x<x0-200||x>x1+200||y<-200||y>H+200)return;if(h)for(const a of[2,4])if(!near(q[a],q[a+1],q[0],q[1])){const u=q[a]*k+ox,v=q[a+1]*k+oy;g.moveTo(x,y);g.lineTo(u,v);kn.push(u,v)}const on=isExt(p,ni);marks[nodes.has(e.id+":"+pi+":"+ni)?1:on?view.ext?2:0:q[6]<2&&view.fresh?3:0].push(q[6],x,y);if(q[6]===0)rings.push(x,y)}))}
   g.stroke();g.beginPath();for(let i=0;i<kn.length;i+=2){g.moveTo(kn[i]+2,kn[i+1]);g.arc(kn[i],kn[i+1],2,0,7)}g.fill();
   g.beginPath();for(let i=0;i<rings.length;i+=2){g.moveTo(rings[i]+r+2.4,rings[i+1]);g.arc(rings[i],rings[i+1],r+2.4,0,7)}g.strokeStyle="#2e85ffa0";g.stroke();
   marks.forEach((m,on)=>{g.beginPath();for(let i=0;i<m.length;i+=3){if(m[i]<2)g.moveTo(m[i+1]+r,m[i+2]);marker(g,m[i],m[i+1],m[i+2],r)}g.fillStyle=["#fff","#2e85ff",EXT,NEW][on];g.strokeStyle=on?"#fff":"#2e85ff";g.lineWidth=1.3;g.fill();g.stroke()})}
@@ -203,6 +203,8 @@ function hitEl(x,y){const[ix,iy]=toImg(x,y),s=4/k,c=doc.els.filter(e=>ix>=e.b[0]
 function hitNode(x,y){const lx=local(x);let b=8,h=null;for(const e of doc.els){if(!inside({b:[e.b[0]-220/k,e.b[1]-220/k,e.b[2]+220/k,e.b[3]+220/k]},...toImg(x,y)))continue;const hs=showsHandles(e);e.paths.forEach((p,pi)=>p.n.forEach((q,ni)=>{const t=(a,bias,part)=>{const d=Math.hypot(q[a]*k+ox-lx,q[a+1]*k+oy-y)+bias;if(d<b){b=d;h={id:e.id,p:pi,n:ni,part}}};t(0,0,0);if(hs){if(!near(q[2],q[3],q[0],q[1]))t(2,1,2);if(!near(q[4],q[5],q[0],q[1]))t(4,1,4)}}))}return h}
 function hitSeg(x,y){const[ix,iy]=toImg(x,y);let lim=8/k,h=null;for(const e of doc.els)if(ix>=e.b[0]-lim&&ix<=e.b[2]+lim&&iy>=e.b[1]-lim&&iy<=e.b[3]+lim)e.paths.forEach((p,pi)=>{for(let i=0;i<p.n.length;i++){const[t,d]=nearest(segm(p,i),ix,iy);if(d<lim){lim=d;h={id:e.id,p:pi,i,t}}}});return h}
 const at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+/** Adds an anchor where the pointer meets an outline. The curve keeps its shape. */
+function addAt(x,y){const h=hitSeg(x,y);if(!h)return;remember();const n=edit(h.id,c=>ops.insert(c.paths[h.p],h.i,Math.max(.02,Math.min(.98,h.t))));sel=new Set([h.id]);nodes=new Set([h.id+":"+h.p+":"+n]);ui();draw()}
 cv.onpointerdown=e=>{if(!src)return;cv.focus();cv.setPointerCapture(e.pointerId);const[x,y]=at(e),sh=e.shiftKey;
   if(view.mode==="split"&&Math.abs(x-W*cut)<12&&Math.abs(y-H/2)<14){drag={cut:1};return}
   if(space||tool==="hand"||e.button===1){drag={pan:[x,y]};return}
@@ -210,7 +212,7 @@ cv.onpointerdown=e=>{if(!src)return;cv.focus();cv.setPointerCapture(e.pointerId)
   if(tool==="select"){if(view.specks&&specks)for(let i=0;i<specks.length;i+=5){const s=6/k;if(!doc.keep.includes(specks[i])&&ix>=specks[i+1]-s&&ix<=specks[i+1]+specks[i+3]+s&&iy>=specks[i+2]-s&&iy<=specks[i+2]+specks[i+4]+s){remember();doc.keep.push(specks[i]);run();return}}
     const h=hitEl(x,y);if(h){if(sh)sel.has(h.id)?sel.delete(h.id):sel.add(h.id);else{sel.clear();sel.add(h.id)}nodes.clear();ui();draw()}else drag={box:[x,y,x,y],add:sh}}
   else if(tool==="node"){const h=hitNode(x,y);if(h){const key=h.id+":"+h.p+":"+h.n;if(h.part){nodes.clear();nodes.add(key);sel=new Set([h.id]);drag={handle:h,before:snap()}}else{if(sh)nodes.has(key)?nodes.delete(key):nodes.add(key);else if(!nodes.has(key)){nodes.clear();nodes.add(key)}sel=new Set([...nodes].map(s=>+s.split(":")[0]));drag={move:[ix,iy],before:snap()}}}else{const q=hitEl(x,y);if(!sh)nodes.clear();if(q)sel=new Set(sh?[...sel,q.id]:[q.id]);drag={box:[x,y,x,y],add:sh}}ui();draw()}
-  else if(tool==="add"){const h=hitSeg(x,y);if(h){remember();const n=edit(h.id,c=>ops.insert(c.paths[h.p],h.i,Math.max(.02,Math.min(.98,h.t))));sel=new Set([h.id]);nodes=new Set([h.id+":"+h.p+":"+n]);ui();draw()}}
+  else if(tool==="add")addAt(x,y);
   else if(tool==="remove"){const h=hitNode(x,y);if(h&&!h.part){remember();edit(h.id,c=>ops.remove(c.paths[h.p],h.n));sel=new Set([h.id]);nodes.clear();ui();draw()}}
   else if(tool==="zoom")zoom(k*(e.altKey?.5:2),local(x),y);
   else if(tool==="protect"||tool==="refine"){drag={strokes:[[ix,iy,brush,tool==="protect"?-1:1]]};draw()}
@@ -228,13 +230,15 @@ cv.onpointerup=()=>{const d=drag;drag=null;if(!d)return;if(d.did)remember(d.befo
     else if(tool==="node"){if(!d.add)nodes.clear();for(const e of doc.els)e.paths.forEach((P,pi)=>P.n.forEach((n,ni)=>{if(n[0]>=p[0]&&n[0]<=q[0]&&n[1]>=p[1]&&n[1]<=q[1])nodes.add(e.id+":"+pi+":"+ni)}));sel=new Set([...nodes].map(s=>+s.split(":")[0]))}
     else{if(!d.add)sel.clear();for(const e of doc.els)if(e.b[0]<=q[0]&&e.b[2]>=p[0]&&e.b[1]<=q[1]&&e.b[3]>=p[1])sel.add(e.id);nodes.clear()}}
   ui();draw()};
-cv.ondblclick=e=>{const[x,y]=at(e);if(tool==="select"){const h=hitEl(x,y);if(h)reveal(h.b)}else if(tool==="node"){const h=hitNode(x,y);if(h&&!h.part){nodes=new Set([h.id+":"+h.p+":"+h.n]);const kd=el(h.id).paths[h.p].n[h.n][6];editNodes((p,s)=>s.forEach(i=>ops.convert(p,i,kd<2?2:1)))}}};
+cv.ondblclick=e=>{const[x,y]=at(e);if(tool==="select"){const h=hitEl(x,y);if(h)reveal(h.b)}else if(tool==="node"){const h=hitNode(x,y);if(h&&!h.part){nodes=new Set([h.id+":"+h.p+":"+h.n]);const kd=el(h.id).paths[h.p].n[h.n][6];editNodes((p,s)=>s.forEach(i=>ops.convert(p,i,kd<2?2:1)))}else if(!h)addAt(x,y)}};
 cv.onpointerleave=()=>{mouse=null;draw()};
 cv.addEventListener("wheel",e=>{if(!src)return;e.preventDefault();const[x,y]=at(e);if(e.ctrlKey||e.metaKey||e.altKey)zoom(k*Math.exp(-e.deltaY*(e.ctrlKey?.01:.003)),local(x),y);else{ox-=e.deltaX;oy-=e.deltaY;draw()}},{passive:false});
 function cursor(x,y){cv.style.cursor=view.mode==="split"&&x!=null&&Math.abs(x-W*cut)<12&&Math.abs(y-H/2)<14?"ew-resize":space||tool==="hand"?"grab":["select","node"].includes(tool)?"default":"crosshair"}
 
 // ───────── Commands
-function setScan(f){const hand=Object.keys(doc.edited).length;if(hand&&!setScan.ok){syncInputs();$("askt").textContent="Reading the scan again redraws every path, including "+hand+" you edited by hand. You can undo this.";$("ask").showModal();$("asky").onclick=()=>{$("ask").close();setScan.ok=1;setScan(f);syncInputs()};$("askn").onclick=()=>$("ask").close();return}setScan.ok=1;if(!setScan.live)remember();f(doc.scan);doc.edited={};doc.hidden=[];doc.keep=[];doc.extOnly=null;sel.clear();nodes.clear();run();ui()}
+/** A question with two answers. */
+function ask(title,text,yes,no,then){$("askh").textContent=title;$("askt").textContent=text;$("asky").textContent=yes;$("askn").textContent=no;$("asky").onclick=()=>{$("ask").close();then()};$("askn").onclick=()=>$("ask").close();$("ask").showModal()}
+function setScan(f){const hand=Object.keys(doc.edited).length;if(hand&&!setScan.ok){syncInputs();ask("Replace your hand edits?","Reading the scan again redraws every path, including "+hand+" you edited by hand. You can undo this.","Read again","Keep my edits",()=>{setScan.ok=1;setScan(f);syncInputs()});return}setScan.ok=1;if(!setScan.live)remember();f(doc.scan);doc.edited={};doc.hidden=[];doc.keep=[];doc.extOnly=null;sel.clear();nodes.clear();run();ui()}
 function del(){if(nodes.size){editNodes((p,s)=>s.sort((a,b)=>b-a).forEach(i=>ops.remove(p,i)));nodes.clear();ui();draw()}else if(sel.size){remember();doc.hidden.push(...sel);doc.els=doc.els.filter(e=>!sel.has(e.id));sel.clear();ui();draw()}}
 function hop(d){if(!doc?.els.length)return;const row=Math.max(20,(doc.rep?.[4]||4)*9),c=e=>[Math.floor((e.b[1]+e.b[3])/2/row),-(e.b[0]+e.b[2])],o=doc.els.slice().sort((a,b)=>{const p=c(a),q=c(b);return p[0]-q[0]||p[1]-q[1]}),i=o.findIndex(e=>sel.has(e.id)),n=o[i<0?0:(i+d+o.length)%o.length];sel=new Set([n.id]);nodes.clear();reveal(n.b);ui()}
 const undo=()=>step(undoS,redoS),redo=()=>step(redoS,undoS);
@@ -254,7 +258,7 @@ const MODES=[["original","Original"],["refined","Refined"],["split","Split"],["s
 const TOOLS=[[["select","Select letters and marks","V",'<path d="M6 3l11 9-5 .8L15 19l-2.4 1L9.700 14 6 17z"/>'],["node","Edit anchors and handles","A",'<path d="M4 18C6 8 12 6 20 6"/><rect x="2.500" y="16" width="4" height="4"/><rect x="17.500" y="4" width="4" height="4"/>'],["add","Add anchor","=",'<circle cx="12" cy="12" r="8"/><path d="M12 8.500v7M8.500 12h7"/>'],["remove","Remove anchor","-",'<circle cx="12" cy="12" r="8"/><path d="M8.500 12h7"/>']],
 [["protect","Protect detail (brush)","P",'<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>'],["refine","Refine further (brush)","R",'<path d="M14 4l6 6-8 7H7v-5zM7 17l-3 3"/>']],
 [["area","Work area","C",'<path d="M7 2v15h15M2 7h15v15"/>'],["hand","Pan (or hold Space)","H",'<path d="M7 12V6.500a1.500 1.500 0 013 0V11 4.500a1.500 1.500 0 013 0V11 5.500a1.500 1.500 0 013 0V12 8.500a1.500 1.500 0 013 0V14c0 5-3 7-6.500 7S8 19 4.500 13.500a1.500 1.500 0 012.500-1.500"/>'],["zoom","Zoom","Z",'<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>']]];
-const HINT={select:"Click a letter to select it, double-click to zoom in. [ and ] step through the pieces.",node:"Drag anchors and handles. Double-click an anchor to switch smooth and corner. Hold Option to break a handle free.",add:"Click a path to add an anchor. The curve keeps its shape.",remove:"Click an anchor to remove it. The curve is refitted through the gap.",protect:"Paint where the original edge should be left as it is. Comma and full stop change the brush.",refine:"Paint where the edge should be smoothed further. Comma and full stop change the brush.",area:"Drag around the calligraphy to leave out borders and ornaments.",hand:"Drag to pan.",zoom:"Click to zoom in, Option-click to zoom out."};
+const HINT={select:"Click a letter to select it, double-click to zoom in. [ and ] step through the pieces.",node:"Drag anchors and handles. Double-click a line to add an anchor, or an anchor to switch smooth and corner. Option breaks a handle free.",add:"Click a path to add an anchor. The curve keeps its shape.",remove:"Click an anchor to remove it. The curve is refitted through the gap.",protect:"Paint where the original edge should be left as it is. Comma and full stop change the brush.",refine:"Paint where the edge should be smoothed further. Comma and full stop change the brush.",area:"Drag around the calligraphy to leave out borders and ornaments.",hand:"Drag to pan.",zoom:"Click to zoom in, Option-click to zoom out."};
 function hint(){$("stat").textContent=!ready?"Starting the engine…":src?HINT[tool]:"Choose a file or drop one on the page to begin."}
 const press=(box,v)=>box.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===v));
 function seg(box,items,pick){box.replaceChildren(...items.map(([v,t])=>{const b=mk("button",{textContent:t,onclick:()=>pick(v)});b.dataset.v=v;return b}))}
@@ -277,10 +281,10 @@ cs("curves","Curve smoothness","Longer ripples count as roughness as this goes u
 const clr=mk("button",{textContent:"Clear brushwork",hidden:true,onclick:()=>{remember();doc.strokes=[];run();ui()}});$("curves").append(clr);
 cs("anch","Anchor point reduction","Fewer anchors as this goes up, while the curve still follows the edge.","anchors");cs("anch","Handle optimization","Balances handles so the curve flows evenly through smooth anchors.","handles");cs("anch","Stroke thickness","Thickens or thins every stroke.","thick",{min:-8,max:8,step:.5,text:v=>v?(v>0?"+":"")+v+" px":"As written"});
 const extBox=mk("div",{style:"display:grid;gap:9px;padding:11px 12px;margin:2px -4px;border-radius:8px;background:#ffffff0a"});$("anch").append(extBox);
-sw(extBox,"Add extremum nodes",()=>doc?.set.ext,v=>{remember();doc.set.ext=v;run();ui()});
+sw(extBox,"Nodes on extrema",()=>doc?.set.ext,v=>{remember();doc.set.ext=v;run();ui()});
 const extScope=mk("div",{className:"seg"}),extNote=mk("p"),extUse=mk("button",{textContent:"Use the current selection",hidden:true,onclick:()=>{remember();doc.extOnly=[...sel];run();ui()}});
 seg(extScope,[["all","All contours"],["sel","Selected paths"]],v=>{if(v==="all"){if(doc.extOnly){remember();doc.extOnly=null;run();ui()}}else if(!sel.size){extNote.textContent="Select one or more pieces on the artwork first, then choose this again."}else{remember();doc.extOnly=[...sel];run();ui()}});extBox.append(extScope,extUse,extNote);
-sw(extBox,"Show extrema nodes",()=>view.ext,v=>view.ext=v);sw(extBox,"Highlight new nodes",()=>view.fresh,v=>view.fresh=v);
+sw(extBox,"Show extrema nodes",()=>view.ext,v=>view.ext=v);sw(extBox,"Show in-between nodes",()=>view.fresh,v=>view.fresh=v);
 const legend=mk("div",{style:"display:grid;gap:6px"});$("anch").append(legend);
 const toggle=k=>{view[k]=!view[k];inputs.forEach(f=>f());draw()};
 sw("anch","Show anchors",()=>view.anchors,v=>view.anchors=v);sw("anch","Show handles",()=>view.handles,v=>view.handles=v);sw("anch","Show path outlines",()=>view.outlines,v=>view.outlines=v);sw("anch","Show points in the original",()=>view.points,v=>view.points=v);
@@ -290,10 +294,10 @@ const num=n=>Math.round(n).toLocaleString("en"),kv=(a,b,ic,fill)=>{const s=mk("s
 const syncInputs=()=>inputs.forEach(f=>f());
 function ui(){$("undo").disabled=!undoS.length;$("redo").disabled=!redoS.length;for(const s of["left","right"])$(s).querySelectorAll("section").forEach((x,i)=>x.classList.toggle("off",!doc&&!(s==="left"&&!i)));if(!doc)return;
   const r=doc.rep,p=Object.keys(PRE).find(n=>Object.keys(PRE[n]).every(q=>PRE[n][q]===doc.set[q]))||"custom";press($("presets"),p);$("pnote").textContent=NOTE[p];
-  let kinds=[0,0,0,0],total=0,ext=0,add=0;for(const e of doc.els)for(const q of e.paths)q.n.forEach((n,i)=>{kinds[n[6]]++;total++;if(isExt(q,i)){ext++;if(n[8])add++}});
-  extScope.classList.toggle("off",!doc.set.ext);press(extScope,doc.extOnly?"sel":"all");extUse.hidden=!(doc.set.ext&&doc.extOnly&&sel.size&&[...sel].sort().join()!==[...doc.extOnly].sort().join());extNote.textContent=!doc.set.ext?"Off. Curves keep the fewest anchors, wherever they fall.":`${num(ext)} extrema marked, ${num(add)} with a new node`+(doc.extOnly?`, on ${doc.extOnly.length} chosen ${doc.extOnly.length===1?"piece":"pieces"}.`:".");
+  let kinds=[0,0,0,0],total=0,ext=0;for(const e of doc.els)for(const q of e.paths)q.n.forEach((n,i)=>{kinds[n[6]]++;total++;if(isExt(q,i))ext++});const turns=kinds[2]+kinds[3],mid=total-turns-ext;
+  extScope.classList.toggle("off",!doc.set.ext);press(extScope,doc.extOnly?"sel":"all");extUse.hidden=!(doc.set.ext&&doc.extOnly&&sel.size&&[...sel].sort().join()!==[...doc.extOnly].sort().join());extNote.textContent=!doc.set.ext?"Off. The scan is followed more closely, bumps included, with nodes wherever they fit.":(doc.extOnly?`On ${doc.extOnly.length} chosen ${doc.extOnly.length===1?"piece":"pieces"}. `:"")+`${num(ext)} nodes on extrema, ${num(turns)} on corners, ${num(mid)} in between.`;
   if(r){facts.replaceChildren(kv("Edge points",num(r[5])+" → "+num(total)),kv("Typical edge shift",r[1].toFixed(2)+" px"),kv("Largest edge shift",r[0].toFixed(2)+" px"),kv("Pen width",r[4].toFixed(1)+" px"),kv("Inked area",(r[3]>=0?"+":"")+(r[3]*100).toFixed(2)+" %"),kv("Pieces / counters",num(doc.els.length)+" / "+num(r[8])),kv("Specks left out",num(r[9])));
-    legend.replaceChildren(kv("Symmetrical",num(kinds[0]),0),kv("Smooth",num(kinds[1]),1),kv("Corner",num(kinds[2]),2),kv("Cusp or terminal",num(kinds[3]),3),...(view.ext?[kv("At an extremum",num(ext-(view.fresh?add:0)),1,EXT)]:[]),...(view.fresh?[kv("New extremum node",num(add),1,NEW)]:[]))}
+    legend.replaceChildren(kv("Symmetrical",num(kinds[0]),0),kv("Smooth",num(kinds[1]),1),kv("Corner",num(kinds[2]),2),kv("Cusp or terminal",num(kinds[3]),3),...(view.ext?[kv("On an extremum",num(ext),1,EXT)]:[]),...(view.fresh?[kv("In between",num(mid),1,NEW)]:[]))}
   clr.hidden=!doc.strokes.length;$("noarea").hidden=!doc.scan.region;
   $("sel").hidden=!sel.size&&!nodes.size;const btn=(t,f)=>mk("button",{textContent:t,onclick:f});
   if(nodes.size){$("selt").textContent=nodes.size===1?"1 anchor":nodes.size+" anchors";const c=q=>()=>editNodes((p,s)=>s.forEach(i=>ops.convert(p,i,q)));$("selb").replaceChildren(btn("Smooth",c(1)),btn("Symmetrical",c(0)),btn("Corner",c(2)),btn("Even out",()=>editNodes((p,s)=>{ops.even(p,s);ops.even(p,s)})),btn("Remove",del))}

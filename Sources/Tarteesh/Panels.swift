@@ -134,9 +134,8 @@ struct RightPanel: View {
                     legend("Smooth", d.report.smooth, .smooth)
                     legend("Corner", d.report.corners, .corner)
                     legend("Cusp or terminal", d.report.cusps, .cusp)
-                    let added = model.view.added ? d.report.extremaAdded ?? 0 : 0
-                    if model.view.extrema { legend("At an extremum", (d.report.extrema ?? 0) - added, .smooth, Theme.extremum) }
-                    if model.view.added { legend("New extremum node", added, .smooth, Theme.added) }
+                    if model.view.extrema { legend("On an extremum", d.report.extrema ?? 0, .smooth, Theme.extremum) }
+                    if model.view.between { legend("In between", between(d), .smooth, Theme.between) }
                 }.padding(.top, 2)
             }
             SwitchRow(title: "Show anchors", on: model.view.anchors) { model.view.anchors = $0 }
@@ -146,11 +145,11 @@ struct RightPanel: View {
         }
     }
 
-    static let extremaHelp = "Puts an anchor with level or upright handles at the leftmost, rightmost, highest and lowest point of every curve, counters included. Corners and terminals are left alone."
+    static let extremaHelp = "Redraws each letter in clean single sweeps, with anchors on its corners and at the leftmost, rightmost, highest and lowest point of every curve. Bumps are smoothed over and worn ends completed."
 
     private var extrema: some View {
         VStack(alignment: .leading, spacing: 9) {
-            SwitchRow(title: "Add extremum nodes", help: Self.extremaHelp, on: r.addExtrema) { v in model.beginChange("Extremum Nodes"); model.setRefine { $0.addExtrema = v } }
+            SwitchRow(title: "Nodes on extrema", help: Self.extremaHelp, on: r.addExtrema) { v in model.beginChange("Extremum Nodes"); model.setRefine { $0.addExtrema = v } }
             Group {
                 ChoiceRow(items: [(false, "All contours"), (true, "Selected paths")], selected: model.doc?.extremaOnly != nil) { v in
                     askForSelection = v && model.selection.isEmpty && model.doc?.extremaOnly == nil
@@ -163,17 +162,18 @@ struct RightPanel: View {
             .disabled(!r.addExtrema).opacity(r.addExtrema ? 1 : 0.45)
             Text(extremaNote).font(.system(size: 11)).foregroundStyle(Color.tDim).fixedSize(horizontal: false, vertical: true)
             SwitchRow(title: "Show extrema nodes", help: "Marks anchors that sit on an extremum in green.", on: model.view.extrema) { model.view.extrema = $0 }
-            SwitchRow(title: "Highlight new nodes", help: "Marks the extremum nodes that were added in orange.", on: model.view.added) { model.view.added = $0 }
+            SwitchRow(title: "Show in-between nodes", help: "Marks anchors that sit neither on an extremum nor on a corner in orange. Long S-shaped strokes sometimes need one.", on: model.view.between) { model.view.between = $0 }
         }
         .padding(11).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04))).padding(.horizontal, -5)
     }
     private var extremaNote: String {
-        guard let d = model.doc, r.addExtrema else { return "Off. Curves keep the fewest anchors, wherever they fall." }
+        guard let d = model.doc, r.addExtrema else { return "Off. The scan is followed more closely, bumps included, with anchors wherever they fit." }
         if askForSelection && model.selection.isEmpty { return "Select one or more pieces on the artwork first, then choose this again." }
-        let s = "\(grouped(d.report.extrema ?? 0)) extrema marked, \(grouped(d.report.extremaAdded ?? 0)) with a new node"
-        guard let only = d.extremaOnly else { return s + "." }
-        return s + ", on \(only.count) chosen \(only.count == 1 ? "piece" : "pieces")."
+        let s = "\(grouped(d.report.extrema ?? 0)) nodes on extrema, \(grouped(d.report.corners + d.report.cusps)) on corners, \(grouped(between(d))) in between."
+        guard let only = d.extremaOnly else { return s }
+        return "On \(only.count) chosen \(only.count == 1 ? "piece" : "pieces"). " + s
     }
+    private func between(_ d: DocState) -> Int { max(0, d.report.smooth + d.report.symmetric - (d.report.extrema ?? 0)) }
 
     private func legend(_ title: String, _ n: Int, _ kind: NodeKind, _ fill: NSColor? = nil) -> some View {
         HStack(spacing: 8) {

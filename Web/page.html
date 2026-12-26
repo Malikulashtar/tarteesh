@@ -105,15 +105,15 @@ body:is([data-mode=home],[data-mode=batch]) :is(#modes,.zoom){display:none}body[
 <div class="over" id="home"><h1>What would you like to refine?</h1><div class="ways">
 <button class="way" data-go="single"><div class="art" id="artOne"></div><div class="txt"><strong>Single artwork</strong><span>Refine one piece closely, with anchors, handles and brushes.</span></div></button>
 <button class="way" data-go="batch"><div class="art six" id="artMany"></div><div class="txt"><strong>Batch processing</strong><span>Add many PNG files, process them all, and get one SVG for each.</span></div></button></div></div>
-<div class="over" id="batch"><div id="bar"><div class="row"><button id="bAdd" class="gold">Add files…</button><button id="bDir">Add a folder…</button><button id="bDel" hidden>Remove selected</button>
+<div class="over" id="batch"><div id="bar"><div class="row"><button id="bAdd" class="gold">Add files…</button><button id="bDir">Add a folder…</button><button id="bDel" hidden>Remove selected</button><button id="bClear" hidden title="Take every file off the list and start a new batch. Files on your computer stay where they are.">Clear batch</button>
 <span class="push row"><button id="bGo" class="gold">Process all</button><button id="bPause" hidden>Pause</button><button id="bStop" hidden>Cancel</button><button id="bRetry" hidden>Retry failed</button><button id="bZip">Export ZIP…</button><button id="bOut">Export all as SVG…</button></span></div>
 <div class="meter"><div role="progressbar" aria-label="Batch progress" id="bm"><i></i></div><output id="bpc"></output></div><div class="row"><div id="chips" role="group" aria-label="Show"></div><span id="bsay" role="status"></span></div></div>
 <div id="grid" role="listbox" aria-multiselectable="true" aria-label="Files"><div id="empty"><strong>Drop your PNG files here</strong><p>Fifty or more at once is fine. Your originals are never changed.</p><button class="gold" id="bAdd2">Choose files…</button></div></div>
 <div id="bset"><section><h2>Settings</h2><div class="seg" id="scope"></div><p id="scopeT"></p></section><section><h2>Preset</h2><div class="seg" id="bpre"></div><p id="bnote"></p></section><section id="bsl"><h2>Refinement</h2></section></div>
 <input type="file" id="bFile" hidden multiple accept="image/png,image/jpeg,.png,.jpg,.jpeg"><input type="file" id="bFold" hidden webkitdirectory></div>
-<dialog id="report"><h2 id="rh"></h2><div id="rb"></div><button class="gold" id="rx">Done</button></dialog>
+<dialog id="report"><h2 id="rh"></h2><div id="rb"></div><div class="row"><button class="gold" id="rx">Done</button><button id="rclear">Clear batch</button></div></dialog>
 <dialog id="pick"><h2>Choose a page</h2><div id="pages"></div><button id="pickx">Cancel</button></dialog>
-<dialog id="ask" style="max-width:420px"><h2>Replace your hand edits?</h2><p id="askt" style="margin:10px 0 16px"></p><div class="row"><button id="asky" class="gold">Read again</button><button id="askn">Keep my edits</button></div></dialog>
+<dialog id="ask" style="max-width:420px"><h2 id="askh"></h2><p id="askt" style="margin:10px 0 16px"></p><div class="row"><button id="asky" class="gold"></button><button id="askn"></button></div></dialog>
 <script id="wasm" type="application/octet-stream">@@WASM@@</script>
 <script id="pdfw" type="application/octet-stream">@@PDFW@@</script>
 <script>@@PAKO@@</script><script>@@UTIF@@</script><script>@@PDFJS@@</script>

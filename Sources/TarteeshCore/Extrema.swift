@@ -102,7 +102,7 @@ public extension BezierPath {
     /// Corners, cusps and terminals are never touched.
     /// - Returns: the removed positions, each counted at the moment of its removal.
     @discardableResult
-    mutating func tidyExtrema(near gap: Double, tolerance: Double = 0.12) -> [Int] {
+    mutating func tidyExtrema(near gap: Double, tolerance: Double = 0.12, prominence: Double = BezierPath.extremumProminence) -> [Int] {
         var removed: [Int] = []
         var i = 0
         while i < nodes.count, nodes.count > 3 {
@@ -115,7 +115,7 @@ public extension BezierPath {
             }
             if idle || crowded, let without = removing(i, tolerance: tolerance), without.extremumCount >= extremumCount {
                 var probe = without
-                if probe.insertExtrema() == 0 { self = without; removed.append(i); continue }
+                if probe.insertExtrema(prominence: prominence) == 0 { self = without; removed.append(i); continue }
             }
             // It stays as an ordinary anchor, so it is not announced as an extremum node.
             if idle { nodes[i].inserted = nil }

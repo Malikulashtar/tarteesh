@@ -103,6 +103,8 @@ final class BatchItem: ObservableObject, Identifiable {
     var used: RefineSettings?
     /// Edited by hand, so a change to the batch settings leaves it alone.
     var hand = false
+    /// Written out as SVG since it was last changed.
+    fileprivate(set) var saved = false
     fileprivate var token = CancelToken()
 
     init(_ url: URL) { self.url = url; name = url.lastPathComponent }
@@ -120,13 +122,13 @@ final class BatchModel: ObservableObject {
     @Published var filter: BatchState?
     @Published var note = "" { didSet { if !note.isEmpty { fade() } } }
     @Published var report: Report?
+    @Published var asksToClear = false
     @Published private(set) var exporting: Double?
     @Published private(set) var active = 0
 
     struct Report: Identifiable { let id = UUID(); var done: Int; var place: String; var failed: [String] = []; var renamed: [String] = []; var unfinished: [String] = [] }
 
     private var queue: [BatchItem] = []
-    private var exported = true
     private var pace: [Double] = []
     private var lastPicked: UUID?
     private let work = DispatchQueue(label: "tarteesh.batch", qos: .userInitiated, attributes: .concurrent)
@@ -211,6 +213,19 @@ final class BatchModel: ObservableObject {
         if selection.isEmpty { editsSelection = false }
         pump()
     }
+    /// Empties the list for a new batch, asking first if finished work would be lost.
+    func askToClear() { if hasUnexported || phase != .idle { asksToClear = true } else { clear() } }
+    var clearWarning: String {
+        let n = unexported
+        return (n > 0 ? "\(n) finished \(n == 1 ? "file has" : "files have") not been exported yet and will be lost. " : "Files are still being processed. ")
+            + "Your original pictures and the SVGs already exported are not touched."
+    }
+    /// The settings stay, and so do the files on disk.
+    func clear() {
+        for i in items { i.token.cancel() }
+        items = []; queue = []; active = 0; phase = .idle
+        selection = []; editsSelection = false; filter = nil; lastPicked = nil; pace = []; note = ""
+    }
     func unqueue(_ i: BatchItem) { queue.removeAll { $0 === i } }
 
     // MARK: Counts
@@ -219,8 +234,9 @@ final class BatchModel: ObservableObject {
     func count(_ s: BatchState) -> Int { items.reduce(0) { $0 + ($1.state == s ? 1 : 0) } }
     var completed: Int { count(.completed) }
     var fraction: Double { items.isEmpty ? 0 : Double(count(.completed) + count(.failed)) / Double(items.count) }
-    var hasUnexported: Bool { !exported && completed > 0 }
-    func discard() { exported = true }
+    var unexported: Int { items.reduce(0) { $0 + ($1.state == .completed && !$1.saved ? 1 : 0) } }
+    var hasUnexported: Bool { unexported > 0 }
+    func discard() { for i in items { i.saved = true } }
     /// Finished, but the settings have moved on since.
     func isChanged(_ i: BatchItem) -> Bool { i.state == .completed && !i.hand && i.used != (i.own ?? settings) }
     var fresh: [BatchItem] { items.filter { $0.state == .waiting || isChanged($0) } }
@@ -292,7 +308,7 @@ final class BatchModel: ObservableObject {
                     i.doc = d; i.used = settings; i.hand = false; i.size = (Int(d.art.width), Int(d.art.height))
                     if let t { i.thumbnail = t }
                     i.state = .completed
-                    self.exported = false
+                    i.saved = false
                     self.pace.append(Date().timeIntervalSince(began) / max(1, d.art.width * d.art.height))
                 case .failure(let e):
                     i.doc = nil
@@ -323,7 +339,7 @@ final class BatchModel: ObservableObject {
         i.own = d.refine == settings ? nil : d.refine
         i.used = d.refine
         i.thumbnail = BatchModel.picture(d.art) ?? i.thumbnail
-        exported = false
+        i.saved = false
         pump()
     }
 
@@ -363,16 +379,17 @@ final class BatchModel: ObservableObject {
         let some = picked.filter { $0.state == .completed }
         return some.count > 1 ? some : items.filter { $0.state == .completed }
     }
-    private struct Job: Sendable { let source: String; let name: String; let art: Artwork; let options: SVGOptions }
+    private struct Job: Sendable { let id: UUID; let source: String; let name: String; let art: Artwork; let options: SVGOptions }
     private func jobs() -> [Job] {
         let list = forExport, names = BatchFiles.outputNames(list.map { $0.name })
         return zip(list, names).compactMap { i, n in
             guard let d = i.doc else { return nil }
             var o = d.export.svg
             o.includeBackground = d.art.background != nil; o.cropToArtwork = d.export.cropToArtwork
-            return Job(source: i.name, name: n, art: d.art, options: o)
+            return Job(id: i.id, source: i.name, name: n, art: d.art, options: o)
         }
     }
+    private func markSaved(_ ids: Set<UUID>) { for i in items where ids.contains(i.id) { i.saved = true } }
     private var unfinished: [String] { items.filter { $0.state != .completed }.map { $0.name + ($0.state == .failed ? ": " + $0.error : "") } }
 
     func exportToFolder(in window: NSWindow?) {
@@ -387,20 +404,21 @@ final class BatchModel: ObservableObject {
             let rest = self.unfinished
             self.exporting = 0
             self.work.async {
-                var failed: [String] = [], renamed: [String] = [], done = 0
+                var failed: [String] = [], renamed: [String] = [], written = Set<UUID>()
                 for (k, j) in list.enumerated() {
                     let name = BatchFiles.freeName(j.name) { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
                     do {
                         let svg = SVGWriter.svg(j.art, options: j.options, title: (j.name as NSString).deletingPathExtension)
                         try Data(svg.utf8).write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
-                        done += 1
+                        written.insert(j.id)
                         if name != j.name { renamed.append("\(j.name) saved as \(name)") }
                     } catch { failed.append("\(j.source): \(error.localizedDescription)") }
                     let f = Double(k + 1) / Double(list.count)
                     DispatchQueue.main.async { MainActor.assumeIsolated { self.exporting = f } }
                 }
-                let report = Report(done: done, place: "Saved in “\(folder.lastPathComponent)”. Your original pictures were not touched.", failed: failed, renamed: renamed, unfinished: rest)
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.exporting = nil; self.report = report; if report.done > 0 { self.exported = true } } }
+                let ids = written
+                let report = Report(done: ids.count, place: "Saved in “\(folder.lastPathComponent)”. Your original pictures were not touched.", failed: failed, renamed: renamed, unfinished: rest)
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.exporting = nil; self.report = report; self.markSaved(ids) } }
             }
         }
     }
@@ -429,7 +447,7 @@ final class BatchModel: ObservableObject {
                 DispatchQueue.main.async { MainActor.assumeIsolated {
                     self.exporting = nil
                     switch outcome {
-                    case .success: self.report = Report(done: count, place: "Saved as “\(url.lastPathComponent)”. Your original pictures were not touched.", unfinished: rest); self.exported = true
+                    case .success: self.report = Report(done: count, place: "Saved as “\(url.lastPathComponent)”. Your original pictures were not touched.", unfinished: rest); self.markSaved(Set(list.map { $0.id }))
                     case .failure(let e): self.report = Report(done: 0, place: e.localizedDescription, unfinished: rest)
                     }
                 } }
